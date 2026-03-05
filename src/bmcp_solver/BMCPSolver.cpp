@@ -100,7 +100,7 @@ namespace BMCPSolver {
 
     BMCPSolver::BMCPSolver(std::unique_ptr<Utility::Graph> graph, const std::vector<int> &node_weight,
                            const SATSolver::SOLVER solver, const int upper_bound) : graph(std::move(graph)),
-        node_weight(node_weight), upper_bound(upper_bound) {
+        node_weight(node_weight), upper_bound(upper_bound), solver_name(solver) {
         if (solver == SATSolver::CADICAL) {
             sat_solver = std::make_unique<SATSolver::Cadical>();
         } else if (solver == SATSolver::KISSAT) {
@@ -178,11 +178,76 @@ namespace BMCPSolver {
         return status;
     }
 
-    SATSolver::SolverStatus BMCPSolver::solve(double time_limit, bool find_optimal) {
-        if (find_optimal) {
-            return optimal_solving_non_incremental(time_limit);
+    void BMCPSolver::add_assumption(const std::string &variable_for_incremental) {
+        if (variable_for_incremental == "y") {
+            for (int i = 0; i < graph->get_number_of_nodes(); i++) {
+                for (int m = 0; m < node_weight[i]; m++) {
+                    sat_solver->add_clause(-y[{i, m, span}]);
+                }
+            }
+        } else if (variable_for_incremental == "x") {
+            for (int i = 0; i < graph->get_number_of_nodes(); i++) {
+                for (int m = 0; m < node_weight[i]; m++) {
+                    sat_solver->add_clause(-x[{i, m, span}]);
+                }
+            }
         } else {
+            throw std::runtime_error("Invalid variable for incremental in TwoVarsGreaterMethod.");
+        }
+    }
+
+    SATSolver::SolverStatus BMCPSolver::optimal_solving_incremental(const double time_limit,
+                                                                    const std::string &variable_for_incremental) {
+        {
+            int result{non_optimal_solving(time_limit)};
+
+            if (result == SATSolver::UNKNOWN) {
+                status = SATSolver::UNKNOWN;
+                return status;
+            }
+
+            if (result == SATSolver::UNSATISFIABLE) {
+                status = SATSolver::UNSATISFIABLE;
+                return status;
+            }
+
+            while (result == SATSolver::SATISFIABLE && span > 0) {
+                add_assumption(variable_for_incremental);
+
+                if (time_limit == SATSolver::NO_TIME_LIMIT) {
+                    result = sat_solver->solve();
+                    if (result == SATSolver::SATISFIABLE) {
+                        span--;
+                    }
+                } else {
+                    const auto remaining_time = time_limit - encoding_time - sat_solver->get_statistics()[
+                                                    "total_solving_time"];
+                    result = sat_solver->solve({}, remaining_time);
+
+                    if (result == SATSolver::SATISFIABLE) {
+                        span--;
+                    }
+                }
+            }
+
+            status = result != SATSolver::UNKNOWN ? SATSolver::OPTIMAL : SATSolver::SATISFIABLE;
+            return status;
+        }
+    }
+
+    SATSolver::SolverStatus BMCPSolver::solve(const double time_limit, const bool find_optimal, bool incremental,
+                                              const std::string &variable_for_incremental) {
+        if (!find_optimal) {
             return non_optimal_solving(time_limit);
+        } else {
+            if (!incremental) {
+                return optimal_solving_non_incremental(time_limit);
+            } else {
+                if (solver_name == SATSolver::KISSAT) {
+                    throw std::runtime_error("Incremental solving is not supported for Kissat.");
+                }
+                return optimal_solving_incremental(time_limit, variable_for_incremental);
+            }
         }
     }
 

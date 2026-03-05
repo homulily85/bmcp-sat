@@ -20,6 +20,7 @@ namespace BMCPSolver {
         const std::vector<int> node_weight;
         int upper_bound{};
         std::unique_ptr<SATSolver::SatSolver> sat_solver;
+        SATSolver::SOLVER solver_name;
         SATSolver::SolverStatus status{SATSolver::UNKNOWN};
         double encoding_time{};
         int span{};
@@ -59,7 +60,14 @@ namespace BMCPSolver {
 
         SATSolver::SolverStatus optimal_solving_non_incremental(double time_limit);
 
-        SATSolver::SolverStatus solve(double time_limit = SATSolver::NO_TIME_LIMIT, bool find_optimal = false);
+        void add_assumption(const std::string &variable_for_incremental);
+
+        SATSolver::SolverStatus optimal_solving_incremental(double time_limit,
+                                                            const std::string &variable_for_incremental);
+
+        SATSolver::SolverStatus solve(double time_limit = SATSolver::NO_TIME_LIMIT, bool find_optimal = false,
+                                      bool incremental = false,
+                                      const std::string &variable_for_incremental = "y");
 
         [[nodiscard]] int get_span() const;
 
