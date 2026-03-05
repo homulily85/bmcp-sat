@@ -1,0 +1,70 @@
+//
+// Created by homulily85 on 3/4/26.
+//
+
+#ifndef BMCP_BMCPSOLVER_H
+#define BMCP_BMCPSOLVER_H
+#include <map>
+#include <memory>
+
+#include "utility/Graph.h"
+
+namespace BMCPSolver {
+    enum SolvingMethod {
+        Greater
+    };
+
+    class BMCPSolver {
+    protected:
+        const std::unique_ptr<Utility::Graph> graph;
+        const std::vector<int> node_weight;
+        int upper_bound{};
+        std::unique_ptr<SATSolver::SatSolver> sat_solver;
+        SATSolver::SolverStatus status{SATSolver::UNKNOWN};
+        double encoding_time{};
+        int span{};
+
+        virtual void create_variable() =0;
+
+        virtual void encode() =0;
+
+        // c(u)_i = m
+        std::map<std::tuple<int, int, int>, int> x{};
+
+        // c(u)_i = m
+        std::map<std::tuple<int, int, int>, int> y{};
+
+        // c(u)_i >= c(v)_j
+        std::map<std::tuple<int, int, int, int>, int> z{};
+
+        void calculate_upper_bound();
+
+        explicit BMCPSolver(std::unique_ptr<Utility::Graph> graph, const std::vector<int> &node_weight,
+                            SATSolver::SOLVER solver, int upper_bound);
+
+    public:
+        BMCPSolver(const BMCPSolver &other) = delete;
+
+        void operator=(const BMCPSolver &) = delete;
+
+        virtual ~BMCPSolver() = default;
+
+        static std::unique_ptr<BMCPSolver> create_solver(std::unique_ptr<Utility::Graph> graph,
+                                                         const std::vector<int> &node_weight,
+                                                         SolvingMethod method = Greater,
+                                                         SATSolver::SOLVER solver = SATSolver::CADICAL,
+                                                         int upper_bound = -1);
+
+        SATSolver::SolverStatus non_optimal_solving(double time_limit);
+
+        SATSolver::SolverStatus optimal_solving_non_incremental(double time_limit);
+
+        SATSolver::SolverStatus solve(double time_limit = SATSolver::NO_TIME_LIMIT, bool find_optimal = false);
+
+        [[nodiscard]] int get_span() const;
+
+        [[nodiscard]] std::unordered_map<std::string, double> get_statistics() const;
+    };
+} // BMCPSolver
+
+#endif //BMCP_BMCPSOLVER_H
