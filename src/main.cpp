@@ -9,21 +9,7 @@ int main() {
 
     const auto s = BMCPSolver::BMCPSolver::create_solver(std::move(g), node_weight, BMCPSolver::Greater,
                                                          SATSolver::CADICAL, 533);
-
-    switch (const auto status = s->solve(600, true)) {
-        case SATSolver::UNKNOWN:
-            std::cout << "UNKNOWN" << std::endl;
-            break;
-        case SATSolver::SATISFIABLE:
-            std::cout << "SATISFIABLE" << std::endl;
-            break;
-        case SATSolver::UNSATISFIABLE:
-            std::cout << "UNSATISFIABLE" << std::endl;
-            break;
-        case SATSolver::OPTIMAL:
-            std::cout << "OPTIMAL" << std::endl;
-            break;
-    }
+    s->solve(600, true);
 
     std::cout << s->get_span();
 

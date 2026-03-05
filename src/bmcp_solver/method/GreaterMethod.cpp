@@ -4,8 +4,6 @@
 
 #include "GreaterMethod.h"
 
-#include <iostream>
-
 namespace BMCPSolver {
     void GreaterMethod::create_variable() {
         x.clear();
@@ -63,15 +61,15 @@ namespace BMCPSolver {
         for (int u = 0; u < graph->get_number_of_nodes(); u++) {
             for (int i = 0; i < node_weight[u]; i++) {
                 for (int m = 1; m < span; m++) {
-                    sat_solver->add_clause({
+                    sat_solver->add_clause(
                         x[std::make_tuple(u, i, m)], -y[std::make_tuple(u, i, m)], y[std::make_tuple(u, i, m + 1)]
-                    });
+                    );
                     // std::cout << "x[" << u << "," << i << "," << m << "]  -y[" << u << "," << i << "," << m << "]  y["
                     // << u << "," << i << "," << m + 1 << "]" << std::endl;
-                    sat_solver->add_clause({-x[std::make_tuple(u, i, m)], y[std::make_tuple(u, i, m)]});
+                    sat_solver->add_clause(-x[std::make_tuple(u, i, m)], y[std::make_tuple(u, i, m)]);
                     // std::cout << "-x[" << u << "," << i << "," << m << "]  y[" << u << "," << i << "," << m << "]" <<
                     // std::endl;
-                    sat_solver->add_clause({-x[std::make_tuple(u, i, m)], -y[std::make_tuple(u, i, m + 1)]});
+                    sat_solver->add_clause(-x[std::make_tuple(u, i, m)], -y[std::make_tuple(u, i, m + 1)]);
                     // std::cout << "-x[" << u << "," << i << "," << m << "]  -y[" << u << "," << i << "," << m + 1 << "]"
                     // << std::endl;
                 }
@@ -81,10 +79,10 @@ namespace BMCPSolver {
         // x_{u,i,k} \leftrightarrow y_{u,i,k} \qquad \forall u \in V, i \in [1, w(u)]
         for (int u = 0; u < graph->get_number_of_nodes(); u++) {
             for (int i = 0; i < node_weight[u]; i++) {
-                sat_solver->add_clause({-x[std::make_tuple(u, i, span)], y[std::make_tuple(u, i, span)]});
+                sat_solver->add_clause(-x[std::make_tuple(u, i, span)], y[std::make_tuple(u, i, span)]);
                 // std::cout << "-x[" << u << "," << i << "," << span << "]  y[" << u << "," << i << "," << span << "]" <<
                 // std::endl;
-                sat_solver->add_clause({x[std::make_tuple(u, i, span)], -y[std::make_tuple(u, i, span)]});
+                sat_solver->add_clause(x[std::make_tuple(u, i, span)], -y[std::make_tuple(u, i, span)]);
                 // std::cout << "x[" << u << "," << i << "," << span << "]  -y[" << u << "," << i << "," << span << "]" <<
                 // std::endl;
             }
@@ -96,7 +94,7 @@ namespace BMCPSolver {
         for (int u = 0; u < graph->get_number_of_nodes(); u++) {
             for (int i = 0; i < node_weight[u]; i++) {
                 for (int m = 2; m <= span; m++) {
-                    sat_solver->add_clause({-y[std::make_tuple(u, i, m)], y[std::make_tuple(u, i, m - 1)]});
+                    sat_solver->add_clause(-y[std::make_tuple(u, i, m)], y[std::make_tuple(u, i, m - 1)]);
                     // std::cout << "-y[" << u << "," << i << "," << m << "]  y[" << u << "," << i << "," << m - 1 << "]"
                     // << std::endl;
                 }
@@ -107,7 +105,7 @@ namespace BMCPSolver {
         for (int u = 0; u < graph->get_number_of_nodes(); u++) {
             for (int i = 0; i < node_weight[u] - 1; i++) {
                 for (int m = 1; m <= span; m++) {
-                    sat_solver->add_clause({-y[std::make_tuple(u, i, m)], y[std::make_tuple(u, i + 1, m)]});
+                    sat_solver->add_clause(-y[std::make_tuple(u, i, m)], y[std::make_tuple(u, i + 1, m)]);
                     // std::cout << "-y[" << u << "," << i << "," << m << "]  y[" << u << "," << i + 1 << "," << m << "]"
                     // << std::endl;
                 }
@@ -157,7 +155,7 @@ namespace BMCPSolver {
             }
             for (int i = 0; i < node_weight[u] - 1; i++) {
                 for (int j = 0; j < node_weight[v]; j++) {
-                    sat_solver->add_clause({-z[std::make_tuple(u, i, v, j)], z[std::make_tuple(u, i + 1, v, j)]});
+                    sat_solver->add_clause(-z[std::make_tuple(u, i, v, j)], z[std::make_tuple(u, i + 1, v, j)]);
                     // std::cout << "-z[" << u << "," << i << "," << v << "," << j << "]  z[" << u << "," << i + 1 << ","
                     // << v << "," << j << "]" << std::endl;
                 }
@@ -173,7 +171,7 @@ namespace BMCPSolver {
             }
             for (int i = 0; i < node_weight[u]; i++) {
                 for (int j = 1; j < node_weight[v]; j++) {
-                    sat_solver->add_clause({-z[std::make_tuple(u, i, v, j)], z[std::make_tuple(u, i, v, j - 1)]});
+                    sat_solver->add_clause(-z[std::make_tuple(u, i, v, j)], z[std::make_tuple(u, i, v, j - 1)]);
                     // std::cout << "-z[" << u << "," << i << "," << v << "," << j << "]  z[" << u << "," << i << "," << v
                     // << "," << j - 1 << "]" << std::endl;
                 }
@@ -186,9 +184,9 @@ namespace BMCPSolver {
         for (int u = 0; u < graph->get_number_of_nodes(); u++) {
             for (int i = 0; i < node_weight[u] - 1; i++) {
                 for (int m = 1; m <= span - graph->get_weight(u, u); m++) {
-                    sat_solver->add_clause({
+                    sat_solver->add_clause(
                         -y[std::make_tuple(u, i, m)], y[std::make_tuple(u, i + 1, m + graph->get_weight(u, u))]
-                    });
+                    );
                     // std::cout << "-y[" << u << "," << i << "," << m << "]  y[" << u << "," << i + 1 << "," << m +
                     // graph->get_weight(u, u) << "]" << std::endl;
                 }
@@ -217,10 +215,10 @@ namespace BMCPSolver {
             for (int i = 0; i < node_weight[u]; i++) {
                 for (int j = 0; j < node_weight[v]; j++) {
                     for (int m = 1; m <= span - graph->get_weight(u, v); m++) {
-                        sat_solver->add_clause({
+                        sat_solver->add_clause(
                             -z[std::make_tuple(u, i, v, j)], -y[std::make_tuple(v, j, m)],
                             y[std::make_tuple(u, i, m + graph->get_weight(u, v))]
-                        });
+                        );
                         // std::cout << "-z[" << u << "," << i << "," << v << "," << j << "]  -y[" << v << "," << j << ","
                         // << m << "]  y[" << u << "," << i << "," << m + graph->get_weight(u, v) << "]" <<
                         // std::endl;
@@ -239,9 +237,9 @@ namespace BMCPSolver {
             for (int i = 0; i < node_weight[u]; i++) {
                 for (int j = 0; j < node_weight[v]; j++) {
                     for (int m = span - graph->get_weight(u, v) + 1; m <= span; m++) {
-                        sat_solver->add_clause({
+                        sat_solver->add_clause(
                             -z[std::make_tuple(u, i, v, j)], -y[std::make_tuple(v, j, m)]
-                        });
+                        );
                         // std::cout << "-z[" << u << "," << i << "," << v << "," << j << "]  -y[" << v << "," << j << ","
                         // << m << "]" << std::endl;
                     }
@@ -259,10 +257,10 @@ namespace BMCPSolver {
             for (int i = 0; i < node_weight[u]; i++) {
                 for (int j = 0; j < node_weight[v]; j++) {
                     for (int m = 1; m <= span - graph->get_weight(u, v); m++) {
-                        sat_solver->add_clause({
+                        sat_solver->add_clause(
                             z[std::make_tuple(u, i, v, j)], -y[std::make_tuple(u, i, m)],
                             y[std::make_tuple(v, j, m + graph->get_weight(u, v))]
-                        });
+                        );
                         // std::cout << "z[" << u << "," << i << "," << v << "," << j << "]  -y[" << u << "," << i << ","
                         // << m << "]  y[" << v << "," << j << "," << m + graph->get_weight(u, v) << "]" <<
                         // std::endl;
@@ -281,9 +279,9 @@ namespace BMCPSolver {
             for (int i = 0; i < node_weight[u]; i++) {
                 for (int j = 0; j < node_weight[v]; j++) {
                     for (int m = span - graph->get_weight(u, v) + 1; m <= span; m++) {
-                        sat_solver->add_clause({
+                        sat_solver->add_clause(
                             z[std::make_tuple(u, i, v, j)], -y[std::make_tuple(u, i, m)]
-                        });
+                        );
                         // std::cout << "z[" << u << "," << i << "," << v << "," << j << "]  -y[" << u << "," << i << ","
                         // << m << "]" << std::endl;
                     }
