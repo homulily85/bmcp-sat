@@ -10,6 +10,91 @@
 
 namespace BMCPSolver {
     void BMCPSolver::calculate_upper_bound() {
+        const int n = graph->get_number_of_nodes();
+
+        // V' <- V
+        std::vector<bool> in_V_prime(n, true);
+        int v_prime_size = n;
+
+        // numCol[i] <- 0
+        // colorAssign[i] <- empty
+        std::vector<int> numCol(n, 0);
+        std::vector<std::vector<int> > colorAssign(n);
+
+        // while V' != empty do
+        while (v_prime_size > 0) {
+            // i <- arg max_{v \in V'} q_v
+            int max_q = -1;
+            int i = -1;
+            for (int v = 0; v < n; ++v) {
+                if (in_V_prime[v] && node_weight[v] > max_q) {
+                    max_q = node_weight[v];
+                    i = v;
+                }
+            }
+
+            if (i == -1) break; // Safety fallback
+
+            // while numCol[i] < q_i do
+            while (numCol[i] < node_weight[i]) {
+                // candColor <- (numCol[i] * d_{i,i}) + 1
+                int candColor = (numCol[i] * graph->get_weight(i, i)) + 1;
+                bool violated = true;
+
+                // while violated == true do
+                while (violated) {
+                    violated = false;
+
+                    // FIX: We must check against already processed nodes (!in_V_prime[j])
+                    // AND we must check against the current node itself (j == i) to maintain
+                    // the strict d_{i,i} separation between multiple colors on the same node.
+                    for (int j = 0; j < n; ++j) {
+                        if (!in_V_prime[j] || j == i) {
+                            int dist = graph->get_weight(i, j);
+
+                            // Optimization: skip entirely if there's no edge/distance constraint
+                            if (dist == 0) continue;
+
+                            // for each k \in colorAssign[j] do
+                            for (int k: colorAssign[j]) {
+                                // if |k - candColor| < d_{i,j} then
+                                if (std::abs(k - candColor) < dist) {
+                                    violated = true;
+                                    candColor = candColor + 1;
+                                    break;
+                                }
+                            }
+                        }
+                        // if violated == true then break
+                        if (violated) {
+                            break;
+                        }
+                    }
+                }
+
+                // colorAssign[i] <- colorAssign[i] U {candColor}
+                colorAssign[i].push_back(candColor);
+                // numCol[i] <- numCol[i] + 1
+                numCol[i] = numCol[i] + 1;
+            }
+
+            // V' <- V' - {i}
+            in_V_prime[i] = false;
+            v_prime_size--;
+        }
+
+        // The upper bound is defined as the maximum color assigned throughout the graph.
+        int max_color = 0;
+        for (int v = 0; v < n; ++v) {
+            for (int c: colorAssign[v]) {
+                if (c > max_color) {
+                    max_color = c;
+                }
+            }
+        }
+
+        // Save bounds to instance property
+        this->upper_bound = max_color;
     }
 
 
