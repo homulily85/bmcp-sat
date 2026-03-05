@@ -16,6 +16,13 @@ FetchContent_Declare(
         URL https://github.com/google/googletest/archive/refs/heads/main.zip
 )
 
+include(FetchContent)
+FetchContent_Declare(
+        argparse
+        GIT_REPOSITORY https://github.com/p-ranav/argparse.git
+)
+FetchContent_MakeAvailable(argparse)
+
 FetchContent_MakeAvailable(googletest)
 
 set(SOLVER_SOURCES
@@ -51,6 +58,7 @@ target_compile_definitions(bmcp PRIVATE
 )
 
 target_link_libraries(bmcp PRIVATE ${CADICAL_LIB})
+target_link_libraries(bmcp PRIVATE argparse)
 
 enable_testing()
 

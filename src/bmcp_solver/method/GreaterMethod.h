@@ -25,6 +25,8 @@ namespace BMCPSolver {
 
         void inter_vertex_distance();
 
+        void add_assumption(const std::string &variable_for_incremental) override;
+
     public:
         explicit GreaterMethod(std::unique_ptr<Utility::Graph> graph, const std::vector<int> &node_weight,
                                const SATSolver::SOLVER solver,

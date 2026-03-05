@@ -11,7 +11,7 @@
 
 namespace BMCPSolver {
     enum SolvingMethod {
-        Greater
+        GREATER
     };
 
     class BMCPSolver {
@@ -52,7 +52,7 @@ namespace BMCPSolver {
 
         static std::unique_ptr<BMCPSolver> create_solver(std::unique_ptr<Utility::Graph> graph,
                                                          const std::vector<int> &node_weight,
-                                                         SolvingMethod method = Greater,
+                                                         SolvingMethod method = GREATER,
                                                          SATSolver::SOLVER solver = SATSolver::CADICAL,
                                                          int upper_bound = -1);
 
@@ -60,7 +60,7 @@ namespace BMCPSolver {
 
         SATSolver::SolverStatus optimal_solving_non_incremental(double time_limit);
 
-        void add_assumption(const std::string &variable_for_incremental);
+        virtual void add_assumption(const std::string &variable_for_incremental) =0;
 
         SATSolver::SolverStatus optimal_solving_incremental(double time_limit,
                                                             const std::string &variable_for_incremental);

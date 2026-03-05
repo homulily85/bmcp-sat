@@ -289,4 +289,22 @@ namespace BMCPSolver {
             }
         }
     }
+
+    void GreaterMethod::add_assumption(const std::string &variable_for_incremental) {
+        if (variable_for_incremental == "y") {
+            for (int i = 0; i < graph->get_number_of_nodes(); i++) {
+                for (int m = 0; m < node_weight[i]; m++) {
+                    sat_solver->add_clause(-y[{i, m, span}]);
+                }
+            }
+        } else if (variable_for_incremental == "x") {
+            for (int i = 0; i < graph->get_number_of_nodes(); i++) {
+                for (int m = 0; m < node_weight[i]; m++) {
+                    sat_solver->add_clause(-x[{i, m, span}]);
+                }
+            }
+        } else {
+            throw std::runtime_error("Invalid variable for incremental in Greater mMethod.");
+        }
+    }
 }

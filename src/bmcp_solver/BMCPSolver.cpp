@@ -121,7 +121,7 @@ namespace BMCPSolver {
                                                           const SolvingMethod method,
                                                           const SATSolver::SOLVER solver, const int upper_bound) {
         switch (method) {
-            case Greater:
+            case GREATER:
                 return std::make_unique<GreaterMethod>(std::move(graph), node_weight, solver, upper_bound);
 
             default:
@@ -176,24 +176,6 @@ namespace BMCPSolver {
 
         status = result != CaDiCaL::Status::UNKNOWN ? SATSolver::OPTIMAL : SATSolver::SATISFIABLE;
         return status;
-    }
-
-    void BMCPSolver::add_assumption(const std::string &variable_for_incremental) {
-        if (variable_for_incremental == "y") {
-            for (int i = 0; i < graph->get_number_of_nodes(); i++) {
-                for (int m = 0; m < node_weight[i]; m++) {
-                    sat_solver->add_clause(-y[{i, m, span}]);
-                }
-            }
-        } else if (variable_for_incremental == "x") {
-            for (int i = 0; i < graph->get_number_of_nodes(); i++) {
-                for (int m = 0; m < node_weight[i]; m++) {
-                    sat_solver->add_clause(-x[{i, m, span}]);
-                }
-            }
-        } else {
-            throw std::runtime_error("Invalid variable for incremental in TwoVarsGreaterMethod.");
-        }
     }
 
     SATSolver::SolverStatus BMCPSolver::optimal_solving_incremental(const double time_limit,
