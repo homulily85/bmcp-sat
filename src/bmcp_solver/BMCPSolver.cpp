@@ -131,7 +131,7 @@ namespace BMCPSolver {
 
     SATSolver::SolverStatus BMCPSolver::non_optimal_solving(const double time_limit) {
         encode();
-        if (const int result = sat_solver->solve({}, time_limit); result == CaDiCaL::Status::UNKNOWN) {
+        if (const int result = sat_solver->solve({}, time_limit - encoding_time); result == CaDiCaL::Status::UNKNOWN) {
             status = SATSolver::UNKNOWN;
             return status;
         } else {
@@ -141,7 +141,7 @@ namespace BMCPSolver {
     }
 
     SATSolver::SolverStatus BMCPSolver::optimal_solving_non_incremental(double time_limit) {
-        int result{non_optimal_solving(time_limit)};
+        int result{non_optimal_solving(time_limit - encoding_time)};
 
         if (result == SATSolver::UNKNOWN) {
             status = SATSolver::UNKNOWN;
