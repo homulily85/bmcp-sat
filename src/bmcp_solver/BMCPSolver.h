@@ -56,7 +56,7 @@ namespace BMCPSolver {
                                                          SATSolver::SOLVER solver = SATSolver::CADICAL,
                                                          int upper_bound = -1);
 
-        SATSolver::SolverStatus non_optimal_solving(double time_limit);
+        SATSolver::SolverStatus non_optimal_solving();
 
         SATSolver::SolverStatus optimal_solving_non_incremental(double time_limit);
 

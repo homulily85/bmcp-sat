@@ -129,38 +129,41 @@ namespace BMCPSolver {
         }
     }
 
-    SATSolver::SolverStatus BMCPSolver::non_optimal_solving(const double time_limit) {
-        encode();
-        if (const int result = sat_solver->solve({}, time_limit - encoding_time); result == CaDiCaL::Status::UNKNOWN) {
-            status = SATSolver::UNKNOWN;
-            return status;
-        } else {
-            status = result == CaDiCaL::Status::SATISFIABLE ? SATSolver::SATISFIABLE : SATSolver::UNSATISFIABLE;
-            return status;
-        }
+    SATSolver::SolverStatus BMCPSolver::non_optimal_solving() {
+        // encode();
+        // if (const int result = sat_solver->solve({}, time_limit - encoding_time); result == CaDiCaL::Status::UNKNOWN) {
+        //     status = SATSolver::UNKNOWN;
+        //     return status;
+        // } else {
+        //     status = result == CaDiCaL::Status::SATISFIABLE ? SATSolver::SATISFIABLE : SATSolver::UNSATISFIABLE;
+        //     return status;
+        // }
+
+        status = SATSolver::SATISFIABLE;
+        return status;
     }
 
-    SATSolver::SolverStatus BMCPSolver::optimal_solving_non_incremental(double time_limit) {
-        int result{non_optimal_solving(time_limit - encoding_time)};
+    SATSolver::SolverStatus BMCPSolver::optimal_solving_non_incremental(const double time_limit) {
+        int result{non_optimal_solving()};
 
-        if (result == SATSolver::UNKNOWN) {
-            status = SATSolver::UNKNOWN;
-            return status;
-        }
+        // if (result == SATSolver::UNKNOWN) {
+        //     status = SATSolver::UNKNOWN;
+        //     return status;
+        // }
+        //
+        // if (result == SATSolver::UNSATISFIABLE) {
+        //     status = SATSolver::UNSATISFIABLE;
+        //     return status;
+        // }
 
-        if (result == SATSolver::UNSATISFIABLE) {
-            status = SATSolver::UNSATISFIABLE;
-            return status;
-        }
-
-        while (result == CaDiCaL::Status::SATISFIABLE && span > 0) {
+        while (result == SATSolver::SATISFIABLE && span > 0) {
             sat_solver->reset();
             span--;
             encode();
 
             if (time_limit == SATSolver::NO_TIME_LIMIT) {
                 result = sat_solver->solve();
-                if (result != CaDiCaL::Status::SATISFIABLE) {
+                if (result != SATSolver::SATISFIABLE) {
                     span++;
                 }
             } else {
@@ -168,7 +171,7 @@ namespace BMCPSolver {
                                                 "total_solving_time"];
                 result = sat_solver->solve({}, remaining_time);
 
-                if (result != CaDiCaL::Status::SATISFIABLE) {
+                if (result != SATSolver::SATISFIABLE) {
                     span++;
                 }
             }
@@ -181,17 +184,17 @@ namespace BMCPSolver {
     SATSolver::SolverStatus BMCPSolver::optimal_solving_incremental(const double time_limit,
                                                                     const std::string &variable_for_incremental) {
         {
-            int result{non_optimal_solving(time_limit)};
-
-            if (result == SATSolver::UNKNOWN) {
-                status = SATSolver::UNKNOWN;
-                return status;
-            }
-
-            if (result == SATSolver::UNSATISFIABLE) {
-                status = SATSolver::UNSATISFIABLE;
-                return status;
-            }
+            int result{non_optimal_solving()};
+            //
+            // if (result == SATSolver::UNKNOWN) {
+            //     status = SATSolver::UNKNOWN;
+            //     return status;
+            // }
+            //
+            // if (result == SATSolver::UNSATISFIABLE) {
+            //     status = SATSolver::UNSATISFIABLE;
+            //     return status;
+            // }
 
             while (result == SATSolver::SATISFIABLE && span > 0) {
                 add_assumption(variable_for_incremental);
@@ -220,7 +223,7 @@ namespace BMCPSolver {
     SATSolver::SolverStatus BMCPSolver::solve(const double time_limit, const bool find_optimal, bool incremental,
                                               const std::string &variable_for_incremental) {
         if (!find_optimal) {
-            return non_optimal_solving(time_limit);
+            return non_optimal_solving();
         } else {
             if (!incremental) {
                 return optimal_solving_non_incremental(time_limit);
