@@ -19,6 +19,7 @@ namespace BMCPSolver {
         const std::unique_ptr<Utility::Graph> graph;
         const std::vector<int> node_weight;
         int upper_bound{};
+        bool is_user_defined_upper_bound{true};
         std::unique_ptr<SATSolver::SatSolver> sat_solver;
         SATSolver::SOLVER solver_name;
         SATSolver::SolverStatus status{SATSolver::UNKNOWN};
@@ -56,7 +57,8 @@ namespace BMCPSolver {
                                                          SATSolver::SOLVER solver = SATSolver::CADICAL,
                                                          int upper_bound = -1);
 
-        SATSolver::SolverStatus non_optimal_solving();
+        SATSolver::SolverStatus non_optimal_solving(double time_limit);
+
 
         SATSolver::SolverStatus optimal_solving_non_incremental(double time_limit);
 

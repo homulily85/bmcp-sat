@@ -111,6 +111,7 @@ namespace BMCPSolver {
 
         if (this->upper_bound < 0) {
             calculate_upper_bound();
+            is_user_defined_upper_bound = false;
         }
 
         span = this->upper_bound;
@@ -130,17 +131,22 @@ namespace BMCPSolver {
     }
 
     SATSolver::SolverStatus BMCPSolver::non_optimal_solving(const double time_limit) {
-        encode();
-        if (const int result = sat_solver->solve({}, time_limit); result == CaDiCaL::Status::UNKNOWN) {
-            status = SATSolver::UNKNOWN;
-            return status;
+        if (is_user_defined_upper_bound) {
+            encode();
+            if (const int result = sat_solver->solve({}, time_limit); result == CaDiCaL::Status::UNKNOWN) {
+                status = SATSolver::UNKNOWN;
+                return status;
+            } else {
+                status = result == CaDiCaL::Status::SATISFIABLE ? SATSolver::SATISFIABLE : SATSolver::UNSATISFIABLE;
+                return status;
+            }
         } else {
-            status = result == CaDiCaL::Status::SATISFIABLE ? SATSolver::SATISFIABLE : SATSolver::UNSATISFIABLE;
+            status = SATSolver::SATISFIABLE;
             return status;
         }
     }
 
-    SATSolver::SolverStatus BMCPSolver::optimal_solving_non_incremental(double time_limit) {
+    SATSolver::SolverStatus BMCPSolver::optimal_solving_non_incremental(const double time_limit) {
         int result{non_optimal_solving(time_limit)};
 
         if (result == SATSolver::UNKNOWN) {
