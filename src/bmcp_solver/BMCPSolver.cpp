@@ -199,6 +199,23 @@ namespace BMCPSolver {
                 return status;
             }
 
+            if (!is_user_defined_upper_bound) {
+                span--;
+                encode();
+
+                if (time_limit == SATSolver::NO_TIME_LIMIT) {
+                    result = sat_solver->solve();
+                } else {
+                    const auto remaining_time = time_limit - encoding_time - sat_solver->get_statistics()[
+                                                    "total_solving_time"];
+                    result = sat_solver->solve({}, remaining_time);
+                }
+
+                if (result != SATSolver::SATISFIABLE) {
+                    span++;
+                }
+            }
+
             while (result == SATSolver::SATISFIABLE && span > 0) {
                 add_assumption(variable_for_incremental);
 

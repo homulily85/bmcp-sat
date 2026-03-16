@@ -218,16 +218,24 @@ namespace BMCPSolver {
         if (variable_for_incremental == "y") {
             for (int i = 0; i < graph->get_number_of_nodes(); i++) {
                 for (int m = 0; m < node_weight[i]; m++) {
-                    if (auto key = std::make_tuple(i, m, span); y.contains(key)) {
-                        sat_solver->add_clause(-y[key]);
+                    if (span < color_value_lower_bound[{std::make_tuple(i, m)}]) {
+                        const auto dummy_var = sat_solver->create_new_variable();
+                        sat_solver->add_clause(-dummy_var);
+                        sat_solver->add_clause(dummy_var);
+                    } else if (span <= color_value_upper_bound[{std::make_tuple(i, m)}]) {
+                        sat_solver->add_clause(-y[std::make_tuple(i, m, span)]);
                     }
                 }
             }
         } else if (variable_for_incremental == "x") {
             for (int i = 0; i < graph->get_number_of_nodes(); i++) {
                 for (int m = 0; m < node_weight[i]; m++) {
-                    if (auto key = std::make_tuple(i, m, span); x.contains(key)) {
-                        sat_solver->add_clause(-x[key]);
+                    if (span < color_value_lower_bound[{std::make_tuple(i, m)}]) {
+                        const auto dummy_var = sat_solver->create_new_variable();
+                        sat_solver->add_clause(-dummy_var);
+                        sat_solver->add_clause(dummy_var);
+                    } else if (span <= color_value_upper_bound[{std::make_tuple(i, m)}]) {
+                        sat_solver->add_clause(-x[std::make_tuple(i, m, span)]);
                     }
                 }
             }
