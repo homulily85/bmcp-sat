@@ -30,10 +30,14 @@ namespace BMCPSolver {
 
         virtual void encode() =0;
 
+        std::map<std::tuple<int, int>, int> color_value_lower_bound{};
+
+        std::map<std::tuple<int, int>, int> color_value_upper_bound{};
+
         // c(u)_i = m
         std::map<std::tuple<int, int, int>, int> x{};
 
-        // c(u)_i = m
+        // c(u)_i >= m
         std::map<std::tuple<int, int, int>, int> y{};
 
         // c(u)_i >= c(v)_j
