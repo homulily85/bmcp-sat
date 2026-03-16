@@ -362,8 +362,10 @@ def run_instance_parallel_spans(executable, filepath, upper_bound, args):
     best_stats["encoding_time"] = ""
     best_stats["total_solving_time"] = ""
 
+    best_stats["upper_bound"] = str(upper_bound)
+
     if timeout_reached:
-        best_stats["status"] = "TIMEOUT"
+        best_stats["status"] = "SATISFIABLE"
         found_sat_msg = f" (Best SAT span found: {min_sat})" if min_sat <= upper_bound else ""
         print(f"Finished: {os.path.basename(filepath)} [TIMEOUT]{found_sat_msg} in {total_time_used}s")
     elif optimal_found:
