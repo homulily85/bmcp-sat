@@ -30,7 +30,7 @@ def parse_arguments():
                         help="Path to the bmcp executable. (default: ./bmcp)")
 
     parser.add_argument("-s", "--solver", type=str, default="CADICAL",
-                        help="SAT solver to use (CADICAL or KISSAT). [default: CADICAL]")
+                        help="SAT solver to use (CADICAL or KISSAT).[default: CADICAL]")
     parser.add_argument("-m", "--method", type=str, default="g",
                         help="Solving method to use. [default: g]")
 
@@ -178,7 +178,7 @@ def run_bmcp_on_file(executable, filepath, upper_bound, args):
             stats["status"] = STATUS_MAP.get(stats["status"], stats["status"])
 
         stats["max_memory_used_mb"] = round(mem_tracker[0], 2)
-        print(f"Finished: {os.path.basename(filepath)} [{stats.get('status', 'UNKNOWN')}]")
+        print(f"Finished: {os.path.basename(filepath)}[{stats.get('status', 'UNKNOWN')}]")
 
     except Exception as e:
         if not shutdown_event.is_set():
@@ -249,7 +249,7 @@ def run_instance_parallel_spans(executable, filepath, upper_bound, args):
     import time
     start_time = time.time()
 
-    print(f"\nStarting parallel span search for: {os.path.basename(filepath)} [UB={upper_bound}]")
+    print(f"\nStarting parallel span search for: {os.path.basename(filepath)}[UB={upper_bound}]")
 
     min_sat = upper_bound + 1
     max_unsat = -1
@@ -260,19 +260,52 @@ def run_instance_parallel_spans(executable, filepath, upper_bound, args):
     span_to_future = {}
     span_to_event = {}
 
-    current_submit_span = upper_bound
+    # Tập hợp lưu các span đã được gán để không chạy lại
+    tested_spans = set()
 
     def submit_span(s):
-        if s <= 0 or s <= max_unsat: return
+        if s <= 0 or s <= max_unsat or s >= min_sat:
+            return
         evt = threading.Event()
         span_to_event[s] = evt
         f = executor.submit(run_bmcp_span_worker, executable, filepath, s, args, evt)
         span_to_future[f] = s
+        tested_spans.add(s)
 
-    # Prime the pool with initial workers descending from UB
-    for _ in range(args.jobs):
-        submit_span(current_submit_span)
-        current_submit_span -= 1
+    def get_next_spans(needed):
+        """Hàm tự động tính toán các span tiếp theo ưu tiên khoảng cách >= 10."""
+        if needed <= 0:
+            return []
+
+        candidates = []
+        active_spans = set(span_to_future.values())
+
+        # Tạo danh sách các span hợp lệ còn lại (từ cao xuống thấp)
+        available = [s for s in range(min_sat - 1, max_unsat, -1)
+                     if s not in tested_spans and s not in active_spans and s > 0]
+
+        # Bước 1: Quét ưu tiên khoảng cách tối thiểu là 10
+        for s in available:
+            if len(candidates) == needed:
+                break
+            # Kiểm tra khoảng cách với các span đang chạy và các ứng viên đã chọn
+            compare_set = active_spans.union(candidates)
+            if all(abs(s - active) >= 10 for active in compare_set):
+                candidates.append(s)
+
+        # Bước 2: Nếu thiếu worker (do dải khả dụng hẹp lại), fallback về logic cũ là lấp đầy dần từ trên xuống
+        if len(candidates) < needed:
+            for s in available:
+                if len(candidates) == needed:
+                    break
+                if s not in candidates:
+                    candidates.append(s)
+
+        return candidates
+
+    # Nạp worker pool ban đầu
+    for span in get_next_spans(args.jobs):
+        submit_span(span)
 
     optimal_found = False
 
@@ -317,9 +350,9 @@ def run_instance_parallel_spans(executable, filepath, upper_bound, args):
                     min_sat = span
                     best_stats = stats
 
-                # Cancel workers searching spans strictly greater than our new min_sat
+                # Hủy các worker đang tìm ở span lớn hơn hoặc bằng min_sat mới
                 for active_f, active_s in list(span_to_future.items()):
-                    if active_s > min_sat:
+                    if active_s >= min_sat:
                         span_to_event[active_s].set()
 
             elif status == "UNSATISFIABLE":
@@ -327,7 +360,7 @@ def run_instance_parallel_spans(executable, filepath, upper_bound, args):
                 if span > max_unsat:
                     max_unsat = span
 
-                # Cancel workers searching spans strictly less than or equal to our new max_unsat
+                # Hủy các worker đang tìm ở span nhỏ hơn hoặc bằng max_unsat mới
                 for active_f, active_s in list(span_to_future.items()):
                     if active_s <= max_unsat:
                         span_to_event[active_s].set()
@@ -337,12 +370,12 @@ def run_instance_parallel_spans(executable, filepath, upper_bound, args):
             optimal_found = True
             break
 
-        # Refill worker pool if capacity allows and bounds haven't collapsed
+        # Nạp lại worker pool bằng logic get_next_spans
         active_count = sum(1 for f in span_to_future if not f.done())
-        while active_count < args.jobs and current_submit_span > max_unsat and current_submit_span > 0:
-            submit_span(current_submit_span)
-            current_submit_span -= 1
-            active_count += 1
+        needed = args.jobs - active_count
+        if needed > 0:
+            for span in get_next_spans(needed):
+                submit_span(span)
 
     # Cleanup pending operations (especially crucial if we timed out)
     for evt in span_to_event.values():
@@ -371,15 +404,15 @@ def run_instance_parallel_spans(executable, filepath, upper_bound, args):
     elif optimal_found:
         best_stats["status"] = "OPTIMAL"
         best_stats["span"] = str(min_sat)
-        print(f"Finished: {os.path.basename(filepath)} [OPTIMAL at span {min_sat}] in {total_time_used}s")
+        print(f"Finished: {os.path.basename(filepath)}[OPTIMAL at span {min_sat}] in {total_time_used}s")
     else:
         if min_sat == 1:
             best_stats["status"] = "OPTIMAL"
             best_stats["span"] = "1"
-            print(f"Finished: {os.path.basename(filepath)} [OPTIMAL at span 1] in {total_time_used}s")
+            print(f"Finished: {os.path.basename(filepath)}[OPTIMAL at span 1] in {total_time_used}s")
         elif min_sat <= upper_bound:
             print(
-                f"Finished: {os.path.basename(filepath)} [SATISFIABLE at span {min_sat}, UNSAT boundary not found] in {total_time_used}s")
+                f"Finished: {os.path.basename(filepath)}[SATISFIABLE at span {min_sat}, UNSAT boundary not found] in {total_time_used}s")
         else:
             print(
                 f"Finished: {os.path.basename(filepath)} [UNSATISFIABLE up to UB {upper_bound}] in {total_time_used}s")
