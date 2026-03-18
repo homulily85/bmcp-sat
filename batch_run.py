@@ -429,7 +429,7 @@ def save_results(all_results, args, interrupted=False):
     os.makedirs(output_dir, exist_ok=True)
 
     fixed_headers = [
-        "instance", "V", "E", "upper_bound", "variables",
+        "instance", "V", "E", "lower_bound", "upper_bound", "variables",
         "clauses", "status", "span", "max_memory_used_mb",
         "encoding_time", "total_solving_time", "time_used"
     ]

@@ -19,8 +19,6 @@ namespace BMCPSolver {
 
         void limiting_x_value();
 
-        void z_linking();
-
         void intra_vertex_distance();
 
         void inter_vertex_distance();

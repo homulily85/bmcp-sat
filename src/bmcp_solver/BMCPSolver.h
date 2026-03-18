@@ -43,9 +43,6 @@ namespace BMCPSolver {
         // c(u)_i >= m
         std::map<std::tuple<int, int, int>, int> y{};
 
-        // c(u)_i >= c(v)_j
-        std::map<std::tuple<int, int, int, int>, int> z{};
-
         void calculate_lower_bound();
 
         void calculate_upper_bound();

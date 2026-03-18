@@ -9,7 +9,6 @@ namespace BMCPSolver {
         const auto start_time = std::chrono::high_resolution_clock::now();
         x.clear();
         y.clear();
-        z.clear();
         color_value_lower_bound.clear();
         color_value_upper_bound.clear();
 
@@ -44,18 +43,6 @@ namespace BMCPSolver {
             }
         }
 
-        for (auto e: graph->get_edges()) {
-            int u = std::get<0>(e);
-            int v = std::get<1>(e);
-            if (u == v) {
-                continue;
-            }
-            for (int i = 0; i < node_weight[u]; i++) {
-                for (int j = 0; j < node_weight[v]; j++) {
-                    z[std::make_tuple(u, i, v, j)] = sat_solver->create_new_variable();
-                }
-            }
-        }
         encoding_time += std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - start_time).count();
     }
 
@@ -72,7 +59,6 @@ namespace BMCPSolver {
 
         x_y_linking();
         y_linking();
-        z_linking();
         intra_vertex_distance();
         inter_vertex_distance();
         limiting_x_value();
@@ -126,34 +112,6 @@ namespace BMCPSolver {
         }
     }
 
-    void GreaterMethod::z_linking() {
-        for (auto e: graph->get_edges()) {
-            int u = std::get<0>(e);
-            int v = std::get<1>(e);
-            if (u == v) {
-                continue;
-            }
-            for (int i = 0; i < node_weight[u] - 1; i++) {
-                for (int j = 0; j < node_weight[v]; j++) {
-                    sat_solver->add_clause(-z[std::make_tuple(u, i, v, j)], z[std::make_tuple(u, i + 1, v, j)]);
-                }
-            }
-        }
-
-        for (auto e: graph->get_edges()) {
-            int u = std::get<0>(e);
-            int v = std::get<1>(e);
-            if (u == v) {
-                continue;
-            }
-            for (int i = 0; i < node_weight[u]; i++) {
-                for (int j = 1; j < node_weight[v]; j++) {
-                    sat_solver->add_clause(-z[std::make_tuple(u, i, v, j)], z[std::make_tuple(u, i, v, j - 1)]);
-                }
-            }
-        }
-    }
-
     void GreaterMethod::intra_vertex_distance() {
         for (int u = 0; u < graph->get_number_of_nodes(); u++) {
             for (int i = 0; i < node_weight[u] - 1; i++) {
@@ -175,51 +133,29 @@ namespace BMCPSolver {
             if (u == v) {
                 continue;
             }
-            for (int i = 0; i < node_weight[u]; i++) {
-                for (int j = 0; j < node_weight[v]; j++) {
-                    for (int m = color_value_lower_bound[{std::make_tuple(v, j)}];
-                         m <= color_value_upper_bound[{std::make_tuple(v, j)}]; m++) {
-                        if (m + graph->get_weight(u, v) < color_value_lower_bound[{std::make_tuple(u, i)}]) {
-                            continue;
-                        }
-                        if (m + graph->get_weight(u, v) <= color_value_upper_bound[{std::make_tuple(u, i)}]) {
-                            sat_solver->add_clause(
-                                -z[std::make_tuple(u, i, v, j)], -y[std::make_tuple(v, j, m)],
-                                y[std::make_tuple(u, i, m + graph->get_weight(u, v))]
-                            );
-                        } else {
-                            sat_solver->add_clause(
-                                -z[std::make_tuple(u, i, v, j)], -y[std::make_tuple(v, j, m)]
-                            );
-                        }
-                    }
-                }
-            }
-        }
 
-        for (auto e: graph->get_edges()) {
-            int u = std::get<0>(e);
-            int v = std::get<1>(e);
-            if (u == v) {
-                continue;
-            }
             for (int i = 0; i < node_weight[u]; i++) {
                 for (int j = 0; j < node_weight[v]; j++) {
                     for (int m = color_value_lower_bound[{std::make_tuple(u, i)}];
                          m <= color_value_upper_bound[{std::make_tuple(u, i)}]; m++) {
-                        if (m + graph->get_weight(u, v) < color_value_lower_bound[{std::make_tuple(v, j)}]) {
+                        const int d_uv = graph->get_weight(u, v);
+
+                        if (m + d_uv < color_value_lower_bound[{std::make_tuple(v, j)}]) {
                             continue;
                         }
-                        if (m + graph->get_weight(u, v) <= color_value_upper_bound[{std::make_tuple(v, j)}]) {
-                            sat_solver->add_clause(
-                                z[std::make_tuple(u, i, v, j)], -y[std::make_tuple(u, i, m)],
-                                y[std::make_tuple(v, j, m + graph->get_weight(u, v))]
-                            );
-                        } else {
-                            sat_solver->add_clause(
-                                z[std::make_tuple(u, i, v, j)], -y[std::make_tuple(u, i, m)]
-                            );
+                        if (m - d_uv + 1 > color_value_upper_bound[{std::make_tuple(v, j)}]) {
+                            continue;
                         }
+                        std::vector temp_clause = {-x[std::make_tuple(u, i, m)]};
+
+                        if (m - d_uv + 1 >= color_value_lower_bound[{std::make_tuple(v, j)}]) {
+                            temp_clause.push_back(-y[std::make_tuple(v, j, m - d_uv + 1)]);
+                        }
+                        if (m + d_uv <= color_value_upper_bound[{std::make_tuple(v, j)}]) {
+                            temp_clause.push_back(y[std::make_tuple(v, j, m + d_uv)]);
+                        }
+
+                        sat_solver->add_clause(temp_clause);
                     }
                 }
             }

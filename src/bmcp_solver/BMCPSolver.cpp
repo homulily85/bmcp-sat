@@ -190,6 +190,7 @@ namespace BMCPSolver {
     }
 
     SATSolver::SolverStatus BMCPSolver::optimal_solving_non_incremental(const double time_limit) {
+        // 1. Find an initial upper bound
         int result{non_optimal_solving(time_limit)};
 
         if (result == SATSolver::UNKNOWN) {
@@ -202,28 +203,59 @@ namespace BMCPSolver {
             return status;
         }
 
-        while (result == CaDiCaL::Status::SATISFIABLE && span > 0) {
+        // 2. Setup Binary Search Boundaries
+        int best_span = span; // Track the best known SAT span
+        int low = lower_bound; // Use our theoretical minimum
+        int high = span - 1; // We already know 'span' is SAT
+        bool timed_out = false;
+
+        // 3. Binary Search Loop
+        while (low <= high) {
+            const int mid = low + (high - low) / 2;
+            span = mid;
+
             sat_solver->reset();
-            span--;
             encode();
 
-            if (time_limit == SATSolver::NO_TIME_LIMIT) {
-                result = sat_solver->solve();
-                if (result != CaDiCaL::Status::SATISFIABLE) {
-                    span++;
+            // Calculate remaining time
+            double remaining_time = SATSolver::NO_TIME_LIMIT;
+            if (time_limit != SATSolver::NO_TIME_LIMIT) {
+                remaining_time = time_limit - encoding_time - sat_solver->get_statistics()["total_solving_time"];
+                // If we are already out of time before even calling solve
+                if (remaining_time <= 0) {
+                    timed_out = true;
+                    break;
                 }
-            } else {
-                const auto remaining_time = time_limit - encoding_time - sat_solver->get_statistics()[
-                                                "total_solving_time"];
-                result = sat_solver->solve({}, remaining_time);
+            }
 
-                if (result != CaDiCaL::Status::SATISFIABLE) {
-                    span++;
-                }
+            // Solve with or without time limit
+            if (remaining_time == SATSolver::NO_TIME_LIMIT) {
+                result = sat_solver->solve();
+            } else {
+                result = sat_solver->solve({}, remaining_time);
+            }
+
+            // 4. Adjust boundaries based on result
+            if (result == CaDiCaL::Status::SATISFIABLE) {
+                best_span = mid; // We found a better span!
+                high = mid - 1; // Try to find an even smaller one
+            } else if (result == CaDiCaL::Status::UNSATISFIABLE) {
+                low = mid + 1; // Span is too tight, need a larger one
+            } else {
+                // UNKNOWN or timeout. In binary search, a timeout on 'mid'
+                // means we can't easily safely branch left or right.
+                timed_out = true;
+                break;
             }
         }
 
-        status = result != CaDiCaL::Status::UNKNOWN ? SATSolver::OPTIMAL : SATSolver::SATISFIABLE;
+        // 5. Cleanup and Status
+        span = best_span; // Ensure the class state reflects the optimal/best found
+
+        // If we finished the while loop without timing out, we have mathematically
+        // proven the optimal span. Otherwise, we just return the best SAT found.
+        status = timed_out ? SATSolver::SATISFIABLE : SATSolver::OPTIMAL;
+
         return status;
     }
 
@@ -259,7 +291,7 @@ namespace BMCPSolver {
                 }
             }
 
-            while (result == SATSolver::SATISFIABLE && span > 0) {
+            while (result == SATSolver::SATISFIABLE && span > lower_bound) {
                 add_assumption(variable_for_incremental);
 
                 if (time_limit == SATSolver::NO_TIME_LIMIT) {
@@ -283,7 +315,7 @@ namespace BMCPSolver {
         }
     }
 
-    SATSolver::SolverStatus BMCPSolver::solve(const double time_limit, const bool find_optimal, bool incremental,
+    SATSolver::SolverStatus BMCPSolver::solve(const double time_limit, const bool find_optimal, const bool incremental,
                                               const std::string &variable_for_incremental) {
         if (!find_optimal) {
             return non_optimal_solving(time_limit);
