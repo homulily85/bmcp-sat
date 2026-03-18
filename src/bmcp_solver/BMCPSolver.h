@@ -18,6 +18,7 @@ namespace BMCPSolver {
     protected:
         const std::unique_ptr<Utility::Graph> graph;
         const std::vector<int> node_weight;
+        int lower_bound{};
         int upper_bound{};
         bool is_user_defined_upper_bound{true};
         std::unique_ptr<SATSolver::SatSolver> sat_solver;
@@ -44,6 +45,8 @@ namespace BMCPSolver {
 
         // c(u)_i >= c(v)_j
         std::map<std::tuple<int, int, int, int>, int> z{};
+
+        void calculate_lower_bound();
 
         void calculate_upper_bound();
 

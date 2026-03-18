@@ -9,6 +9,47 @@
 #include "sat_solver/Kissat.h"
 
 namespace BMCPSolver {
+    void BMCPSolver::calculate_lower_bound() {
+        lower_bound = 1; // Colors are in Z+, so minimum span is at least 1
+        const int n = graph->get_number_of_nodes();
+
+        // 1. Single Vertex Bound
+        // For each node u, we need w(u) colors.
+        // They must be separated by the self-loop weight d(u, u).
+        for (int u = 0; u < n; ++u) {
+            if (const int w_u = node_weight[u]; w_u > 0) {
+                const int d_uu = graph->get_weight(u, u);
+                int current_vertex_bound = 1 + (w_u - 1) * d_uu;
+                lower_bound = std::max(lower_bound, current_vertex_bound);
+            }
+        }
+
+        // 2. Simple Edge Bound (Clique of size 2)
+        // For each edge (u, v), the total colors required between both nodes is w(u) + w(v).
+        // The minimum separation between ANY two colors assigned to these nodes
+        // is the minimum of their self-loops and the edge weight itself.
+        for (const auto &edge: graph->get_edges()) {
+            int u = std::get<0>(edge);
+            int v = std::get<1>(edge);
+            int d_uv = std::get<2>(edge);
+
+            // Ignore self loops here (already covered) and zero-weight nodes
+            if (u != v && node_weight[u] > 0 && node_weight[v] > 0) {
+                const int w_u = node_weight[u];
+                const int w_v = node_weight[v];
+
+                int d_uu = graph->get_weight(u, u);
+                int d_vv = graph->get_weight(v, v);
+
+                // The tightest bottleneck distance among these two nodes
+                int min_dist = std::min({d_uu, d_vv, d_uv});
+                int current_edge_bound = 1 + (w_u + w_v - 1) * min_dist;
+
+                lower_bound = std::max(lower_bound, current_edge_bound);
+            }
+        }
+    }
+
     void BMCPSolver::calculate_upper_bound() {
         const int n = graph->get_number_of_nodes();
 
@@ -113,6 +154,8 @@ namespace BMCPSolver {
             calculate_upper_bound();
             is_user_defined_upper_bound = false;
         }
+
+        calculate_lower_bound();
 
         span = this->upper_bound;
     }
@@ -265,6 +308,7 @@ namespace BMCPSolver {
 
         stats["V"] = graph->get_number_of_nodes();
         stats["E"] = graph->get_number_of_edges();
+        stats["lower_bound"] = lower_bound;
         stats["upper_bound"] = upper_bound;
         stats["status"] = status;
         stats["span"] = get_span();
