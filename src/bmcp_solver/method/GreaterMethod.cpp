@@ -18,6 +18,11 @@ namespace BMCPSolver {
                 color_value_lower_bound[std::make_tuple(u, i)] = 1 + i * graph->get_weight(u, u);
                 color_value_upper_bound[std::make_tuple(u, i)] =
                         span - (node_weight[u] - 1 - i) * graph->get_weight(u, u);
+
+                if (color_value_lower_bound[std::make_tuple(u, i)] > color_value_upper_bound[std::make_tuple(u, i)]) {
+                    is_preprocessing_failed = true;
+                    return;
+                }
             }
         }
 
@@ -29,6 +34,7 @@ namespace BMCPSolver {
                 }
             }
         }
+
         for (int u = 0; u < graph->get_number_of_nodes(); u++) {
             for (int i = 0; i < node_weight[u]; i++) {
                 for (int m = color_value_lower_bound[std::make_tuple(u, i)];
@@ -56,6 +62,13 @@ namespace BMCPSolver {
     void GreaterMethod::encode() {
         const auto start_time = std::chrono::high_resolution_clock::now();
         create_variable();
+
+        if (is_preprocessing_failed) {
+            const auto dummy_var = sat_solver->create_new_variable();
+            sat_solver->add_clause(-dummy_var);
+            sat_solver->add_clause(dummy_var);
+            return;
+        }
 
         x_y_linking();
         y_linking();

@@ -28,6 +28,8 @@ namespace BMCPSolver {
 
         virtual void create_variable() =0;
 
+        bool is_preprocessing_failed{false};
+
         virtual void encode() =0;
 
         std::map<std::tuple<int, int>, int> color_value_lower_bound{};
