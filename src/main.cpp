@@ -15,13 +15,13 @@ int main(int argc, char *argv[]) {
 
     auto to_upper = [](const std::string &value) {
         std::string result = value;
-        std::ranges::transform(result, result.begin(), [](unsigned char c) { return std::toupper(c); });
+        std::ranges::transform(result, result.begin(), [](const unsigned char c) { return std::toupper(c); });
         return result;
     };
 
     auto to_lower = [](const std::string &value) {
         std::string result = value;
-        std::ranges::transform(result, result.begin(), [](unsigned char c) { return std::tolower(c); });
+        std::ranges::transform(result, result.begin(), [](const unsigned char c) { return std::tolower(c); });
         return result;
     };
 
@@ -36,11 +36,11 @@ int main(int argc, char *argv[]) {
             .choices("CADICAL", "KISSAT");
 
     program.add_argument("-m", "--method")
-            .help("Solving method to use (g for Greater). Case-insensitive. [default: g]")
+            .help("Solving method to use (g for Greater, s for Staircase). Case-insensitive. [default: g]")
             .metavar("METHOD")
             .nargs(1)
             .action(to_lower)
-            .choices("g");
+            .choices("g", "s");
 
     program.add_argument("-u", "--upper-bound")
             .help("Upper bound for the solver. [default: -1]")
@@ -94,6 +94,8 @@ int main(int argc, char *argv[]) {
     BMCPSolver::SolvingMethod method;
     if (method_str == "g") {
         method = BMCPSolver::SolvingMethod::GREATER;
+    } else if (method_str == "s") {
+        method = BMCPSolver::SolvingMethod::STAIRCASE;
     } else {
         std::cerr << "Error: Invalid solving method '" << method_str << "'.\n";
         return 1;

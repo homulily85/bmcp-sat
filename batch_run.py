@@ -31,7 +31,7 @@ def parse_arguments():
 
     parser.add_argument("-s", "--solver", type=str, default="CADICAL",
                         help="SAT solver to use (CADICAL or KISSAT).[default: CADICAL]")
-    parser.add_argument("-m", "--method", type=str, default="g",
+    parser.add_argument("-m", "--method", type=str, default="g", choices=['g', 's'],
                         help="Solving method to use. [default: g]")
 
     parser.add_argument("-u", "--upper-bound", type=str, default=None,

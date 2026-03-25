@@ -11,7 +11,8 @@
 
 namespace BMCPSolver {
     enum SolvingMethod {
-        GREATER
+        GREATER,
+        STAIRCASE
     };
 
     class BMCPSolver {
@@ -36,12 +37,6 @@ namespace BMCPSolver {
         std::map<std::tuple<int, int>, int> color_value_lower_bound{};
 
         std::map<std::tuple<int, int>, int> color_value_upper_bound{};
-
-        // c(u)_i = m
-        std::map<std::tuple<int, int, int>, int> x{};
-
-        // c(u)_i >= m
-        std::map<std::tuple<int, int, int>, int> y{};
 
         void calculate_lower_bound();
 

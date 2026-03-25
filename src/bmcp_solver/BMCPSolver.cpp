@@ -5,6 +5,7 @@
 #include "BMCPSolver.h"
 
 #include "method/GreaterMethod.h"
+#include "method/StaircaseMethod.h"
 #include "sat_solver/Cadical.h"
 #include "sat_solver/Kissat.h"
 
@@ -168,6 +169,8 @@ namespace BMCPSolver {
             case GREATER:
                 return std::make_unique<GreaterMethod>(std::move(graph), node_weight, solver, upper_bound);
 
+            case STAIRCASE:
+                return std::make_unique<StaircaseMethod>(std::move(graph), node_weight, solver, upper_bound);
             default:
                 throw std::invalid_argument("Invalid solving method");
         }

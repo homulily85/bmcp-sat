@@ -9,6 +9,12 @@
 namespace BMCPSolver {
     class GreaterMethod : public BMCPSolver {
     private:
+        // c(u)_i = m
+        std::map<std::tuple<int, int, int>, int> x{};
+
+        // c(u)_i >= m
+        std::map<std::tuple<int, int, int>, int> y{};
+
         void create_variable() override;
 
         void encode() override;
