@@ -31,8 +31,8 @@ namespace Utility {
         [[nodiscard]] int get_number_of_nodes() const;
 
         [[nodiscard]] int get_number_of_edges() const;
-
-        [[nodiscard]] int get_highest_degree_vertex() const;
+        
+        [[nodiscard]] int get_degree(int node);
 
         [[nodiscard]] int get_degree(int node) const;
 

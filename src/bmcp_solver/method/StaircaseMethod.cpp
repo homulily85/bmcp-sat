@@ -47,6 +47,7 @@ namespace BMCPSolver {
 
         limit_number_of_colors();
         inter_vertex_distance();
+        symmetry_breaking();
 
         encoding_time += std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - start_time).count();
     }
@@ -78,10 +79,18 @@ namespace BMCPSolver {
             if (u == v) {
                 continue;
             }
+
             for (int c = 1; c < weight; c++) {
                 if (c - weight < 1 && c + weight - 1 > span) {
                     sat_solver->add_clause(-x[{u, c}]);
                 }
+            }
+
+            if (weight == 1) {
+                for (int c = 1; c < span + 1; c++) {
+                    sat_solver->add_clause(-x[{u, c}], -x[{v, c}]);
+                }
+                continue;
             }
 
             for (int c = 1; c < span - weight + 2; c++) {
@@ -95,6 +104,28 @@ namespace BMCPSolver {
                         sat_solver->add_clause(-var_u, -var_v);
                     }
                 }
+            }
+        }
+    }
+
+    void StaircaseMethod::symmetry_breaking() {
+        auto temp = std::vector<int>();
+        for (int u = 0; u < graph->get_number_of_nodes(); u++) {
+            if (node_weight[u] == 1) {
+                temp.push_back(u);
+            }
+        }
+
+        auto highest_degree_node = -1;
+        for (const auto &node: temp) {
+            if (highest_degree_node == -1 || graph->get_degree(node) > graph->get_degree(highest_degree_node)) {
+                highest_degree_node = node;
+            }
+        }
+
+        if (highest_degree_node != -1) {
+            for (int c = 1; c < span / 2 + 1; c++) {
+                sat_solver->add_clause(-x[{highest_degree_node, c}]);
             }
         }
     }

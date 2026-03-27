@@ -24,6 +24,8 @@ namespace BMCPSolver {
 
         void inter_vertex_distance();
 
+        void symmetry_breaking();
+
         void add_assumption(const std::string &variable_for_incremental) override;
 
         int get_aux_var_for_staircase(int node, int start, int end);

@@ -29,29 +29,19 @@ int Utility::Graph::get_number_of_edges() const {
     return static_cast<int>(edges_list.size());
 }
 
-int Utility::Graph::get_highest_degree_vertex() const {
-    if (n == 0) {
-        return -1;
+int Utility::Graph::get_degree(const int node) {
+    if (node < 0 || node >= n) {
+        throw std::out_of_range("Node index out of bounds");
     }
 
-    std::vector degrees(n, 0);
-
-    for (const auto &edge: edges_list) {
-        degrees[std::get<0>(edge)]++;
-        degrees[std::get<1>(edge)]++;
-    }
-
-    int max_degree = -1;
-    int max_vertex = -1;
-
-    for (int i = 0; i < n; ++i) {
-        if (degrees[i] > max_degree) {
-            max_degree = degrees[i];
-            max_vertex = i;
+    int degree = 0;
+    for (const int weight: matrix[node]) {
+        if (weight != 0) {
+            degree++;
         }
     }
 
-    return max_vertex;
+    return degree;
 }
 
 int Utility::Graph::get_degree(const int node) const {
