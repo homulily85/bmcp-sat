@@ -8,7 +8,7 @@
 
 namespace BMCPSolver {
     class GreaterMethod : public BMCPSolver {
-    private:
+    protected:
         // c(u)_i = m
         std::map<std::tuple<int, int, int>, int> x{};
 

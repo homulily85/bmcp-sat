@@ -179,6 +179,8 @@ def run_bmcp_on_file(executable, filepath, upper_bound, args):
 
         stats["max_memory_used_mb"] = round(mem_tracker[0], 2)
         print(f"Finished: {os.path.basename(filepath)}[{stats.get('status', 'UNKNOWN')}]")
+        print(
+            f"Founded span: {stats.get('span', 'N/A')}, Time used: {stats.get('time_used', 'N/A')}s, Max Memory: {stats['max_memory_used_mb']} MB")
 
     except Exception as e:
         if not shutdown_event.is_set():

@@ -8,7 +8,7 @@
 
 namespace BMCPSolver {
     class StaircaseMethod : public BMCPSolver {
-    private:
+    protected:
         // m \in c(u)
         std::map<std::tuple<int, int>, int> x{};
 

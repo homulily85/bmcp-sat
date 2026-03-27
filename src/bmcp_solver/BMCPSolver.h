@@ -42,6 +42,8 @@ namespace BMCPSolver {
 
         void calculate_upper_bound();
 
+        virtual void add_assumption(const std::string &variable_for_incremental) =0;
+
         explicit BMCPSolver(std::unique_ptr<Utility::Graph> graph, const std::vector<int> &node_weight,
                             SATSolver::SOLVER solver, int upper_bound);
 
@@ -63,7 +65,6 @@ namespace BMCPSolver {
 
         SATSolver::SolverStatus optimal_solving_non_incremental(double time_limit);
 
-        virtual void add_assumption(const std::string &variable_for_incremental) =0;
 
         SATSolver::SolverStatus optimal_solving_incremental(double time_limit,
                                                             const std::string &variable_for_incremental);
