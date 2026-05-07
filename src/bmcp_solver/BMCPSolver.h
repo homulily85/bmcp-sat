@@ -76,6 +76,8 @@ namespace BMCPSolver {
         [[nodiscard]] int get_span() const;
 
         [[nodiscard]] std::unordered_map<std::string, double> get_statistics() const;
+
+        void print_step_statistics(int checked_span, SATSolver::SolverStatus current_status) const;
     };
 } // BMCPSolver
 

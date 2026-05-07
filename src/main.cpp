@@ -111,28 +111,58 @@ int main(int argc, char *argv[]) {
         upper_bound
     );
 
-    switch (bmcp_solver->solve(time_limit, find_optimal, incremental, var_incremental)) {
+    auto status = bmcp_solver->solve(time_limit, find_optimal, incremental, var_incremental);
+
+    std::cout << "\n --- Results ---\n";
+    switch (status) {
         case SATSolver::OPTIMAL:
-            std::cout << "Optimal solution found in: " << std::endl;
-            std::cout << "Found span: " << bmcp_solver->get_span() << std::endl;
+            std::cout << "Found an optimal solution\n";
             break;
         case SATSolver::SATISFIABLE:
-            std::cout << "Satisfiable solution found." << std::endl;
-            std::cout << "Found span: " << bmcp_solver->get_span() << std::endl;
+            std::cout << "Found a satisfiable solution\n";
             break;
         case SATSolver::UNSATISFIABLE:
-            std::cout << "No solution exists." << std::endl;
+            std::cout << "No solution exists\n";
             break;
         case SATSolver::UNKNOWN:
-            std::cout << "Solver returned unknown status." << std::endl;
+        default:
+            std::cout << "Cannot find a solution due to time out\n";
             break;
     }
 
-    std::cout << "===============================" << std::endl;
-    std::cout << "Detailed statistics:" << std::endl;
+    const int final_span = bmcp_solver->get_span();
+    if (final_span != -1) {
+        std::cout << "Span: " << final_span << "\n";
+    } else {
+        std::cout << "Span: N/A\n";
+    }
+    
+    std::cout << "\n--- Final Statistics ---\n";
+    auto stats = bmcp_solver->get_statistics();
 
-    for (const auto statistics = bmcp_solver->get_statistics(); const auto &[key, value]: statistics) {
-        std::cout << key << ": " << value << std::endl;
+    std::string result_str;
+    switch (status) {
+        case SATSolver::OPTIMAL: result_str = "Optimal";
+            break;
+        case SATSolver::SATISFIABLE: result_str = "Satisfiable";
+            break;
+        case SATSolver::UNSATISFIABLE: result_str = "Unsatisfiable";
+            break;
+        case SATSolver::UNKNOWN: result_str = "Unknown";
+            break;
+        default: result_str = "None";
+            break;
+    }
+    std::cout << "result: " << result_str << "\n";
+
+    if (final_span != -1) {
+        std::cout << "span: " << final_span << "\n";
+    } else {
+        std::cout << "span: N/A\n";
+    }
+
+    for (const auto &[key, value]: stats) {
+        std::cout << key << ": " << value << "\n";
     }
 
     return 0;
