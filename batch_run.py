@@ -1,559 +1,426 @@
+from __future__ import annotations
+
 import argparse
-import concurrent.futures
 import csv
-import datetime
+import datetime as dt
 import os
+import re
+import shlex
 import subprocess
 import sys
-import threading
+from pathlib import Path
 
-import psutil
+from dotenv import load_dotenv
+from pymongo import MongoClient
+from pymongo.collection import Collection
 
-STATUS_MAP = {
-    "0": "UNKNOWN",
-    "10": "SATISFIABLE",
-    "20": "UNSATISFIABLE",
-    "30": "OPTIMAL"
-}
+load_dotenv()
 
-shutdown_event = threading.Event()
-active_processes = []
-process_lock = threading.Lock()
+FINAL_STAT_KEYS = [
+    "V",
+    "E",
+    "lower_bound",
+    "upper_bound",
+    "result",
+    "span",
+    "variables",
+    "clauses",
+    "encoding_time",
+    "total_solving_time",
+    "time_used",
+    "backbone",
+    "chronological",
+    "conflicts",
+    "congruence",
+    "decisions",
+    "eliminated",
+    "equivs", "factored",
+    "fixed",
+    "inc-decay",
+    "learned",
+    "learned_lits",
+    "lucky",
+    "minimized",
+    "minishrunken",
+    "otfs",
+    "propagations",
+    "reactivated",
+    "reduced",
+    "rephased",
+    "restarts",
+    "restored",
+    "shrunken",
+    "stabilizing",
+    "strengthened",
+    "substituted",
+    "subsumed",
+    "ticks",
+    "vivified",
+    "walked",
+    "weakened"
+]
 
 
-def parse_arguments():
-    parser = argparse.ArgumentParser(description="Batch runner for BMCPSolver.")
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Batch-run bmcp-solver (C++ version) over all top-level .col instances in a folder and export final statistics to CSV and MongoDB."
+        )
+    )
 
-    parser.add_argument("--dataset", type=str, default="dataset",
-                        help="Path to the folder containing BMCP input files. (default: dataset)")
-    parser.add_argument("--exec", type=str, default="./bmcp",
-                        help="Path to the bmcp executable. (default: ./bmcp)")
-
-    parser.add_argument("-s", "--solver", type=str, default="CADICAL",
-                        help="SAT solver to use (CADICAL or KISSAT).[default: CADICAL]")
-    parser.add_argument("-m", "--method", type=str, default="g", choices=['g', 's'],
-                        help="Solving method to use. [default: g]")
-
-    parser.add_argument("-u", "--upper-bound", type=str, default=None,
-                        help="Path to CSV file containing upper bounds (header: instance,upper_bound).")
-    parser.add_argument("--default-bound", type=int, default=-1,
-                        help="Default upper bound if instance is not in CSV or no CSV is provided. [default: -1]")
-
-    parser.add_argument("-t", "--time-limit", type=int,
-                        help="Time limit in seconds. [default: NO_TIME_LIMIT]")
-    parser.add_argument("-o", "--optimal", action="store_true",
-                        help="Find optimal solution (default is false).")
-    parser.add_argument("-i", "--incremental", type=str, choices=['x', 'y', 'X', 'Y'],
+    parser.add_argument("-s", "--solver", choices=["cadical", "kissat"], default="cadical",
+                        help="SAT solver to use (CADICAL or KISSAT). Case-insensitive.")
+    parser.add_argument("-m", "--method", default="g", help="Solving method: g (Greater) or s (Staircase).")
+    parser.add_argument("-u", "--upper-bound", type=int, default=-1, help="Upper bound, -1 for none.")
+    parser.add_argument("-t", "--time-limit", type=int, default=-1, help="Time limit in seconds, -1 for none.")
+    parser.add_argument("-o", "--optimal", action="store_true", help="Find optimal solution.")
+    parser.add_argument("-i", "--incremental", choices=["x", "y"],
                         help="Enable incremental solving and specify the variable to use (x or y).")
 
-    parser.add_argument("-p", "--parallel-span", action="store_true",
-                        help="Enable parallel solving per instance across spans. Disables parallel instance processing. Requires UB > -1 and no incremental mode.")
+    parser.add_argument(
+        "instances_dir",
+        type=Path,
+        help="Folder containing top-level .col instances",
+    )
 
-    parser.add_argument("-r", "--resume", type=str, default=None,
-                        help="Path to a previous CSV result file to resume execution from.")
+    parser.add_argument(
+        "--stop-on-error",
+        action="store_true",
+        help="Stop batch execution at first failed run",
+    )
 
-    parser.add_argument("-j", "--jobs", type=int, default=1,
-                        help="Number of parallel jobs to run. [default: 1]")
+    parser.add_argument(
+        "--mongo-uri",
+        default=os.getenv("MONGO_URI", "mongodb://localhost:27017/"),
+        help="MongoDB connection URI. Defaults to MONGO_URI in .env or localhost."
+    )
+    parser.add_argument(
+        "--mongo-db",
+        default=os.getenv("MONGO_DB", "bmcp"),
+        help="MongoDB database name. Defaults to MONGO_DB in .env or 'bmcp'."
+    )
 
     return parser.parse_args()
 
 
-def load_upper_bounds(csv_path):
-    bounds = {}
-    if not csv_path:
-        return bounds
-
-    if not os.path.isfile(csv_path):
-        print(f"Warning: Upper bound CSV '{csv_path}' not found. Using defaults for all instances.")
-        return bounds
-
-    with open(csv_path, mode='r', encoding='utf-8') as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            if 'instance' in row and 'upper_bound' in row:
-                bounds[row['instance']] = int(row['upper_bound'])
-            else:
-                print("Warning: Upper bound CSV is missing 'instance' or 'upper_bound' headers.")
-                break
-    return bounds
+def sanitize_component(value: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "-", value.strip())
+    return cleaned.strip("-") or "x"
 
 
-def load_previous_results(csv_path):
-    results = []
-    processed_instances = set()
+def discover_instances(folder: Path) -> list[Path]:
+    if not folder.exists() or not folder.is_dir():
+        raise FileNotFoundError(f"instances_dir is not a directory: {folder}")
 
-    if not csv_path:
-        return results, processed_instances
-
-    if not os.path.isfile(csv_path):
-        print(f"Warning: Resume CSV '{csv_path}' not found. Starting a fresh run.")
-        return results, processed_instances
-
-    with open(csv_path, mode='r', encoding='utf-8') as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            results.append(row)
-            if 'instance' in row:
-                processed_instances.add(row['instance'])
-
-    print(f"Loaded {len(processed_instances)} previous instances from '{csv_path}'.")
-    return results, processed_instances
+    files = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".col"]
+    files.sort(key=lambda p: p.name.lower())
+    return files
 
 
-def monitor_memory(proc, mem_tracker, abort_event=None):
-    """Background thread function to poll max memory usage in MB and handle specific cancellation."""
-    try:
-        p = psutil.Process(proc.pid)
-        while proc.poll() is None:
-            if shutdown_event.is_set() or (abort_event and abort_event.is_set()):
-                proc.terminate()
-                break
+def build_csv_path(args: argparse.Namespace, stamp: str) -> Path:
+    script_dir = Path(__file__).resolve().parent
+    results_dir = script_dir / "results"
+    results_dir.mkdir(parents=True, exist_ok=True)
 
-            mem_mb = p.memory_info().rss / (1024 * 1024)
-            if mem_mb > mem_tracker[0]:
-                mem_tracker[0] = mem_mb
-            import time
-            time.sleep(0.01)  # Poll every 10ms
-    except (psutil.NoSuchProcess, psutil.AccessDenied):
-        pass
+    parts = [
+        sanitize_component(args.method.lower()),
+        sanitize_component(args.solver.lower()),
+    ]
+    if args.incremental:
+        parts.append(f"incremental_{args.incremental}")
+    elif args.optimal:
+        parts.append("optimal")
+
+    filename = "_".join(parts + [stamp]) + ".csv"
+    return results_dir / filename
 
 
-def run_bmcp_on_file(executable, filepath, upper_bound, args):
-    """Original worker: processes an entire instance via the executable's built-in routines."""
-    if shutdown_event.is_set():
+def setup_mongodb(uri: str, db_name: str, col_name: str) -> tuple[MongoClient, Collection]:
+    client = MongoClient(uri)
+    db = client[db_name]
+    collection = db[col_name]
+    return client, collection
+
+
+def parse_value(val: str | None):
+    """Helper to convert strings to int/float for better MongoDB querying."""
+    if val is None:
         return None
+    try:
+        if '.' in val:
+            return float(val)
+        return int(val)
+    except ValueError:
+        return val
 
-    cmd = [executable, "--solver", args.solver, "--method", args.method, "--upper-bound", str(upper_bound)]
 
-    if args.time_limit is not None:
-        cmd.extend(["--time-limit", str(args.time_limit)])
+def insert_span_record(collection: Collection, instance_file: str, cmd_line: str, stats: dict[str, str],
+                       args: argparse.Namespace):
+    document = {
+        "timestamp": dt.datetime.now(dt.timezone.utc),
+        "instance_file": instance_file,
+        "command_line": cmd_line,
+        "solver": args.solver,
+        "method": args.method,
+        "optimal": bool(args.optimal),
+        "incremental": args.incremental if args.incremental else False,
+    }
+
+    for k in FINAL_STAT_KEYS:
+        document[k] = parse_value(stats.get(k))
+
+    collection.insert_one(document)
+
+
+def build_cpp_args(args: argparse.Namespace, instance: Path) -> list[str]:
+    cpp_args = ["-m", args.method, "-s", args.solver.upper()]
+
+    if args.upper_bound >= 0:
+        cpp_args.extend(["-u", str(args.upper_bound)])
+    if args.time_limit >= 0:
+        cpp_args.extend(["-t", str(args.time_limit)])
 
     if args.optimal:
-        cmd.append("--optimal")
-
+        cpp_args.append("-o")
     if args.incremental:
-        cmd.extend(["--incremental", args.incremental])
+        cpp_args.extend(["-i", args.incremental])
 
-    cmd.append(filepath)
-
-    print(f"Starting: {os.path.basename(filepath)}")
-
-    stats = {"instance": os.path.basename(filepath)}
-    mem_tracker = [0.0]
-
-    try:
-        process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-        with process_lock:
-            active_processes.append(process)
-
-        monitor_thread = threading.Thread(target=monitor_memory, args=(process, mem_tracker))
-        monitor_thread.start()
-
-        stdout, stderr = process.communicate()
-        monitor_thread.join()
-
-        with process_lock:
-            if process in active_processes:
-                active_processes.remove(process)
-
-        if shutdown_event.is_set() or process.returncode in (-2, -9, -15, 130, 137):
-            return None
-
-        if process.returncode != 0 and not stdout.strip():
-            print(f"Warning: Process {os.path.basename(filepath)} returned non-zero exit status {process.returncode}")
-
-        is_stats_section = False
-        for line in stdout.splitlines():
-            line = line.strip()
-            if line == "Detailed statistics:":
-                is_stats_section = True
-                continue
-
-            if is_stats_section and ":" in line:
-                key, value = line.split(":", 1)
-                stats[key.strip()] = value.strip()
-
-        if "status" in stats:
-            stats["status"] = STATUS_MAP.get(stats["status"], stats["status"])
-
-        stats["max_memory_used_mb"] = round(mem_tracker[0], 2)
-        print(f"Finished: {os.path.basename(filepath)}[{stats.get('status', 'UNKNOWN')}]")
-        print(
-            f"Founded span: {stats.get('span', 'N/A')}, Time used: {stats.get('time_used', 'N/A')}s, Max Memory: {stats['max_memory_used_mb']} MB")
-
-    except Exception as e:
-        if not shutdown_event.is_set():
-            print(f"Error running {filepath}: {e}")
-        stats["error"] = "Process failed"
-
-    return stats
+    cpp_args.append(str(instance))
+    return cpp_args
 
 
-def run_bmcp_span_worker(executable, filepath, span, args, abort_event):
-    """Targeted worker: executes exactly one span for the parallel search."""
-    if shutdown_event.is_set() or abort_event.is_set():
-        return None
+def parse_final_statistics(stdout: str) -> tuple[dict[str, str], str | None]:
+    lines = stdout.splitlines()
 
-    cmd = [executable, "--solver", args.solver, "--method", args.method, "--upper-bound", str(span)]
+    span_msg_pattern = re.compile(r"^(Found a new span|Span is UNSAT|TIMEOUT while checking span):\s*(\d+)")
+    last_checked_span = None
+    for line in lines:
+        match = span_msg_pattern.match(line.strip())
+        if match:
+            last_checked_span = match.group(2)
 
-    # We NO LONGER pass --time-limit here. Python handles it globally for the instance.
-    cmd.append(filepath)
+    final_header_indexes = [i for i, line in enumerate(lines) if line.strip() == "--- Final Statistics ---"]
+    if not final_header_indexes:
+        return {}, "final statistics block not found"
 
-    stats = {"instance": os.path.basename(filepath), "span": str(span)}
-    mem_tracker = [0.0]
+    start_idx = final_header_indexes[-1] + 1
+    stats: dict[str, str] = {}
 
-    try:
-        process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-        with process_lock:
-            active_processes.append(process)
-
-        monitor_thread = threading.Thread(target=monitor_memory, args=(process, mem_tracker, abort_event))
-        monitor_thread.start()
-
-        stdout, stderr = process.communicate()
-        monitor_thread.join()
-
-        with process_lock:
-            if process in active_processes:
-                active_processes.remove(process)
-
-        if shutdown_event.is_set() or abort_event.is_set() or process.returncode in (-2, -9, -15, 130, 137):
-            return None
-
-        is_stats_section = False
-        for line in stdout.splitlines():
-            line = line.strip()
-            if line == "Detailed statistics:":
-                is_stats_section = True
-                continue
-
-            if is_stats_section and ":" in line:
-                key, value = line.split(":", 1)
-                stats[key.strip()] = value.strip()
-
-        if "status" in stats:
-            stats["status"] = STATUS_MAP.get(stats["status"], stats["status"])
-
-        stats["max_memory_used_mb"] = round(mem_tracker[0], 2)
-        return stats
-
-    except Exception as e:
-        if not shutdown_event.is_set() and not abort_event.is_set():
-            print(f"Error running {filepath} (span {span}): {e}")
-        stats["error"] = "Process failed"
-        return stats
-
-
-def run_instance_parallel_spans(executable, filepath, upper_bound, args):
-    """Manages parallel span processing for a single instance descending from the Upper Bound."""
-    import time
-    start_time = time.time()
-
-    print(f"\nStarting parallel span search for: {os.path.basename(filepath)}[UB={upper_bound}]")
-
-    min_sat = upper_bound + 1
-    max_unsat = -1
-    best_stats = None
-    timeout_reached = False
-
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs)
-    span_to_future = {}
-    span_to_event = {}
-
-    # Tập hợp lưu các span đã được gán để không chạy lại
-    tested_spans = set()
-
-    def submit_span(s):
-        if s <= 0 or s <= max_unsat or s >= min_sat:
-            return
-        evt = threading.Event()
-        span_to_event[s] = evt
-        f = executor.submit(run_bmcp_span_worker, executable, filepath, s, args, evt)
-        span_to_future[f] = s
-        tested_spans.add(s)
-
-    def get_next_spans(needed):
-        """Hàm tự động tính toán các span tiếp theo ưu tiên khoảng cách >= 10."""
-        if needed <= 0:
-            return []
-
-        candidates = []
-        active_spans = set(span_to_future.values())
-
-        # Tạo danh sách các span hợp lệ còn lại (từ cao xuống thấp)
-        available = [s for s in range(min_sat - 1, max_unsat, -1)
-                     if s not in tested_spans and s not in active_spans and s > 0]
-
-        # Bước 1: Quét ưu tiên khoảng cách tối thiểu là 10
-        for s in available:
-            if len(candidates) == needed:
+    kv_pattern = re.compile(r"^([A-Za-z_]+):\s*(.+)$")
+    for raw_line in lines[start_idx:]:
+        line = raw_line.strip()
+        if not line:
+            if stats:
                 break
-            # Kiểm tra khoảng cách với các span đang chạy và các ứng viên đã chọn
-            compare_set = active_spans.union(candidates)
-            if all(abs(s - active) >= 10 for active in compare_set):
-                candidates.append(s)
+            continue
+        if line.startswith("---"):
+            break
 
-        # Bước 2: Nếu thiếu worker (do dải khả dụng hẹp lại), fallback về logic cũ là lấp đầy dần từ trên xuống
-        if len(candidates) < needed:
-            for s in available:
-                if len(candidates) == needed:
-                    break
-                if s not in candidates:
-                    candidates.append(s)
-
-        return candidates
-
-    # Nạp worker pool ban đầu
-    for span in get_next_spans(args.jobs):
-        submit_span(span)
-
-    optimal_found = False
-
-    while span_to_future and not shutdown_event.is_set():
-        # --- GLOBAL TIMEOUT LOGIC ---
-        elapsed_time = time.time() - start_time
-        remaining_time = None
-
-        if args.time_limit is not None:
-            remaining_time = args.time_limit - elapsed_time
-            if remaining_time <= 0:
-                print(f"  -> Time limit of {args.time_limit}s reached!")
-                timeout_reached = True
+        match = kv_pattern.match(line)
+        if not match:
+            if stats:
                 break
-
-        try:
-            done, _ = concurrent.futures.wait(
-                span_to_future.keys(),
-                timeout=remaining_time,
-                return_when=concurrent.futures.FIRST_COMPLETED
-            )
-        except concurrent.futures.TimeoutError:
-            timeout_reached = True
-            break
-
-        if not done and remaining_time is not None:
-            timeout_reached = True
-            break
-        # ----------------------------
-
-        for future in done:
-            span = span_to_future.pop(future)
-            stats = future.result()
-
-            if not stats:
-                continue
-
-            status = stats.get("status")
-            if status == "SATISFIABLE":
-                print(f"  -> Span {span}: SATISFIABLE")
-                if span < min_sat:
-                    min_sat = span
-                    best_stats = stats
-
-                # Hủy các worker đang tìm ở span lớn hơn hoặc bằng min_sat mới
-                for active_f, active_s in list(span_to_future.items()):
-                    if active_s >= min_sat:
-                        span_to_event[active_s].set()
-
-            elif status == "UNSATISFIABLE":
-                print(f"  -> Span {span}: UNSATISFIABLE")
-                if span > max_unsat:
-                    max_unsat = span
-
-                # Hủy các worker đang tìm ở span nhỏ hơn hoặc bằng max_unsat mới
-                for active_f, active_s in list(span_to_future.items()):
-                    if active_s <= max_unsat:
-                        span_to_event[active_s].set()
-
-        # Boundary logic: Optimal is UNSAT + 1
-        if max_unsat != -1 and min_sat == max_unsat + 1:
-            optimal_found = True
-            break
-
-        # Nạp lại worker pool bằng logic get_next_spans
-        active_count = sum(1 for f in span_to_future if not f.done())
-        needed = args.jobs - active_count
-        if needed > 0:
-            for span in get_next_spans(needed):
-                submit_span(span)
-
-    # Cleanup pending operations (especially crucial if we timed out)
-    for evt in span_to_event.values():
-        evt.set()
-    executor.shutdown(wait=False)
-
-    total_time_used = round(time.time() - start_time, 2)
-
-    if not best_stats:
-        best_stats = {
-            "instance": os.path.basename(filepath),
-            "status": "UNKNOWN" if timeout_reached else "UNSATISFIABLE",
-            "span": str(upper_bound)
-        }
-
-    best_stats["time_used"] = str(total_time_used)
-    best_stats["encoding_time"] = ""
-    best_stats["total_solving_time"] = ""
-
-    best_stats["upper_bound"] = str(upper_bound)
-
-    if timeout_reached:
-        best_stats["status"] = "SATISFIABLE"
-        found_sat_msg = f" (Best SAT span found: {min_sat})" if min_sat <= upper_bound else ""
-        print(f"Finished: {os.path.basename(filepath)} [TIMEOUT]{found_sat_msg} in {total_time_used}s")
-    elif optimal_found:
-        best_stats["status"] = "OPTIMAL"
-        best_stats["span"] = str(min_sat)
-        print(f"Finished: {os.path.basename(filepath)}[OPTIMAL at span {min_sat}] in {total_time_used}s")
-    else:
-        if min_sat == 1:
-            best_stats["status"] = "OPTIMAL"
-            best_stats["span"] = "1"
-            print(f"Finished: {os.path.basename(filepath)}[OPTIMAL at span 1] in {total_time_used}s")
-        elif min_sat <= upper_bound:
-            print(
-                f"Finished: {os.path.basename(filepath)}[SATISFIABLE at span {min_sat}, UNSAT boundary not found] in {total_time_used}s")
-        else:
-            print(
-                f"Finished: {os.path.basename(filepath)} [UNSATISFIABLE up to UB {upper_bound}] in {total_time_used}s")
-
-    return best_stats
-
-
-def save_results(all_results, args, interrupted=False):
-    if not all_results:
-        print("No files processed. Nothing to save.")
-        return
-
-    output_dir = "results"
-    os.makedirs(output_dir, exist_ok=True)
-
-    fixed_headers = [
-        "instance", "V", "E", "lower_bound", "upper_bound", "variables",
-        "clauses", "status", "span", "max_memory_used_mb",
-        "encoding_time", "total_solving_time", "time_used"
-    ]
-
-    all_keys = set()
-    for res in all_results:
-        all_keys.update(res.keys())
-
-    extra_headers = sorted([k for k in all_keys if k not in fixed_headers])
-    fieldnames = fixed_headers + extra_headers
-
-    method_str = args.method.lower()
-    solver_str = args.solver.lower()
-    inc_str = args.incremental.lower() if args.incremental else "no_incremental"
-    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-
-    base_filename = f"{method_str}_{solver_str}_{inc_str}_{timestamp}"
-
-    if interrupted:
-        base_filename += "_interupted"
-
-    csv_filename = f"{base_filename}.csv"
-    csv_filepath = os.path.join(output_dir, csv_filename)
-
-    with open(csv_filepath, mode='w', newline='', encoding='utf-8') as csv_file:
-        writer = csv.DictWriter(csv_file, fieldnames=fieldnames, restval='')
-        writer.writeheader()
-        for row_data in all_results:
-            writer.writerow(row_data)
-
-    status = "Partial" if interrupted else "Complete"
-    print(f"\n{status} batch processing saved to: {csv_filepath}")
-
-
-def main():
-    args = parse_arguments()
-
-    if not os.path.isdir(args.dataset):
-        print(f"Error: Dataset directory '{args.dataset}' does not exist.")
-        return
-
-    # Validate parallel span conditions
-    if args.parallel_span:
-        if args.incremental:
-            print("Error: Parallel span solving is currently only supported for non-incremental mode.")
-            sys.exit(1)
-
-    upper_bounds_map = load_upper_bounds(args.upper_bound)
-    all_results, processed_instances = load_previous_results(args.resume)
-    interrupted = False
-
-    tasks = []
-    for filename in sorted(os.listdir(args.dataset)):
-        if filename in processed_instances:
-            print(f"Skipping already processed instance: {filename}")
             continue
 
-        filepath = os.path.join(args.dataset, filename)
-        if os.path.isfile(filepath):
-            current_ub = upper_bounds_map.get(filename, args.default_bound)
-            tasks.append((filepath, current_ub))
+        key, value = match.group(1), match.group(2).strip()
+        if key in {"encoding_time", "total_solving_time", "total_time"} and value.endswith("s"):
+            value = value[:-1]
+
+        if key == "span" and last_checked_span is not None:
+            value = last_checked_span
+
+        stats[key] = value
+
+    if "span" not in stats and last_checked_span is not None:
+        stats["span"] = last_checked_span
+
+    if not stats:
+        return stats, "final statistics block was empty"
+
+    return stats, None
+
+
+def run_instance(args: argparse.Namespace, instance: Path, db_collection: Collection) -> tuple[int, str, str]:
+    script_dir = Path(__file__).resolve().parent
+    bmcp_bin = script_dir / "bmcp"
+
+    if not bmcp_bin.exists() or not bmcp_bin.is_file():
+        raise FileNotFoundError(f"bmcp binary not found at {bmcp_bin}. Please compile the C++ source first.")
+
+    cmd = [str(bmcp_bin)] + build_cpp_args(args, instance)
+    cmd_str = shlex.join(cmd)
+
+    process = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+    stdout_lines = []
+    current_stats = {}
+    in_current_stats = False
+
+    kv_pattern = re.compile(r"^([A-Za-z_]+):\s*(.+)$")
+    span_msg_pattern = re.compile(r"^(Found a new span|Span is UNSAT|TIMEOUT while checking span):\s*(\d+)")
+    last_seen_span = None
+    last_seen_result = None
+
+    if process.stdout is not None:
+        for line in process.stdout:
+            stdout_lines.append(line)
+            stripped = line.strip()
+
+            span_match = span_msg_pattern.match(stripped)
+            if span_match:
+                msg_type = span_match.group(1)
+                last_seen_span = span_match.group(2)
+
+                if msg_type == "Found a new span":
+                    last_seen_result = "Satisfiable"
+                elif msg_type == "Span is UNSAT":
+                    last_seen_result = "Unsatisfiable"
+                elif msg_type == "TIMEOUT while checking span":
+                    last_seen_result = "Unknown"
+
+            if stripped == "--- Current statistic ---":
+                in_current_stats = True
+                current_stats = {}
+
+                if last_seen_span is not None:
+                    current_stats["span"] = last_seen_span
+                if last_seen_result is not None:
+                    current_stats["result"] = last_seen_result
+                continue
+
+            elif stripped == "-------" and in_current_stats:
+                in_current_stats = False
+                insert_span_record(db_collection, instance.name, cmd_str, current_stats, args)
+                continue
+
+            if in_current_stats:
+                match = kv_pattern.match(stripped)
+                if match:
+                    key, value = match.group(1), match.group(2).strip()
+                    if key in {"encoding_time", "total_solving_time", "total_time"} and value.endswith("s"):
+                        value = value[:-1]
+
+                    if key == "span" and last_seen_span is not None:
+                        value = last_seen_span
+                    if key == "result" and last_seen_result is not None:
+                        value = last_seen_result
+
+                    current_stats[key] = value
+
+    process.wait()
+    stderr_output = process.stderr.read() if process.stderr else ""
+    return process.returncode, "".join(stdout_lines), stderr_output
+
+
+def first_nonempty_line(text: str) -> str:
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped
+    return ""
+
+
+def interrupted_csv_path(path: Path) -> Path:
+    return path.with_name(f"{path.stem}_interrupted{path.suffix}")
+
+
+def main() -> int:
+    args = parse_args()
+
+    if args.solver.lower() == "kissat" and args.incremental:
+        print("Error: kissat cannot be used with --incremental.", file=sys.stderr)
+        return 2
 
     try:
-        if args.parallel_span:
-            print(
-                f"Starting parallel SPAN mode with {args.jobs} thread(s) per instance. (Instances executed sequentially). Press Ctrl+C to safely stop.")
+        instances = discover_instances(args.instances_dir)
+    except FileNotFoundError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
 
-            for filepath, ub in tasks:
-                if shutdown_event.is_set():
-                    break
-                if ub <= -1:
-                    print(f"Skipping {os.path.basename(filepath)}: Parallel span mode requires UB > -1.")
-                    continue
+    if not instances:
+        print(f"Error: no top-level .col files found in {args.instances_dir}", file=sys.stderr)
+        return 2
 
-                file_stats = run_instance_parallel_spans(args.exec, filepath, ub, args)
-                if file_stats:
-                    all_results.append(file_stats)
+    start_timestamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
 
-        else:
-            print(f"Starting parallel INSTANCE mode with {args.jobs} parallel job(s). Press Ctrl+C to safely stop.")
-            executor = concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs)
-            future_to_task = {}
+    mongo_client, mongo_collection = setup_mongodb(args.mongo_uri, args.mongo_db, start_timestamp)
 
-            for filepath, ub in tasks:
-                future = executor.submit(run_bmcp_on_file, args.exec, filepath, ub, args)
-                future_to_task[future] = filepath
+    csv_path = build_csv_path(args, start_timestamp)
+    fieldnames = ["instance_file"] + FINAL_STAT_KEYS
+    rows: list[dict[str, str]] = []
 
-            for future in concurrent.futures.as_completed(future_to_task):
-                if shutdown_event.is_set():
-                    break
+    total = len(instances)
+    failed_runs = 0
+    failed_parses = 0
+    interrupted = False
 
-                filepath = future_to_task[future]
-                try:
-                    file_stats = future.result()
-                    if file_stats:
-                        all_results.append(file_stats)
-                except Exception as exc:
-                    if not shutdown_event.is_set():
-                        print(f"{os.path.basename(filepath)} generated an exception: {exc}")
+    try:
+        for idx, instance in enumerate(instances, start=1):
+            print(f"[{idx}/{total}] Running {instance.name}")
+            try:
+                exit_code, stdout, stderr = run_instance(args, instance, mongo_collection)
+            except KeyboardInterrupt:
+                interrupted = True
+                print("\nInterrupted by user (Ctrl+C). Stopping batch run.")
+                break
 
-            executor.shutdown(wait=False)
+            row = {key: "" for key in fieldnames}
+            row["instance_file"] = instance.name
+            status = "ok"
 
-    except KeyboardInterrupt:
-        print("\n\nExecution interrupted by user! Forcibly killing active jobs and halting...")
-        interrupted = True
+            stats, parse_error = parse_final_statistics(stdout)
+            if stats:
+                for key in FINAL_STAT_KEYS:
+                    row[key] = stats.get(key, "")
 
-        shutdown_event.set()
+            if exit_code != 0:
+                failed_runs += 1
+                err = first_nonempty_line(stderr) or "run failed"
+                status = "run_failed"
+                print(f"  warning: {instance.name} failed: {err}")
+            elif parse_error:
+                failed_parses += 1
+                status = "parse_failed"
+                print(f"  warning: {instance.name} parse issue: {parse_error}")
 
-        # Try to kill remaining parallel instances if using the default mode
-        if not args.parallel_span:
-            for future in future_to_task:
-                future.cancel()
+            rows.append(row)
 
-        with process_lock:
-            for p in active_processes:
-                try:
-                    p.kill()
-                except Exception:
-                    pass
+            if args.stop_on_error and status != "ok":
+                print("Stopping early due to --stop-on-error.")
+                break
+    finally:
+        mongo_client.close()
 
-    save_results(all_results, args, interrupted)
+    output_csv_path = interrupted_csv_path(csv_path) if interrupted else csv_path
+
+    with output_csv_path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    ok_count = len(rows) - failed_runs - failed_parses
+    print("\nBatch run complete")
+    print(f"CSV exported to: {output_csv_path}")
+
+    safe_uri = args.mongo_uri.split("@")[-1] if "@" in args.mongo_uri else args.mongo_uri
+    # Log the exact dynamically generated collection name being used
+    print(f"MongoDB saved to: {safe_uri} -> {args.mongo_db}.{start_timestamp}")
+
+    print(f"Processed: {len(rows)}/{total}")
+    print(f"Successful: {ok_count}")
+    print(f"Run failures: {failed_runs}")
+    print(f"Parse failures: {failed_parses}")
+
+    if interrupted:
+        return 130
+
+    return 0 if failed_runs == 0 and failed_parses == 0 else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
