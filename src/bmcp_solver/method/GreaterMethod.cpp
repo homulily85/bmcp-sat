@@ -62,10 +62,30 @@ namespace BMCPSolver {
         intra_vertex_distance();
         inter_vertex_distance();
         limiting_x_value();
+        symmetry_breaking();
 
         encoding_time += std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - start_time).count();
     }
 
+    void GreaterMethod::symmetry_breaking() {
+        auto temp = std::vector<int>();
+        for (int u = 0; u < graph->get_number_of_nodes(); u++) {
+            if (node_weight[u] == 1) {
+                temp.push_back(u);
+            }
+        }
+
+        auto highest_degree_node = -1;
+        for (const auto &node: temp) {
+            if (highest_degree_node == -1 || graph->get_degree(node) > graph->get_degree(highest_degree_node)) {
+                highest_degree_node = node;
+            }
+        }
+
+        if (highest_degree_node != -1) {
+            sat_solver->add_clause(-y[{highest_degree_node, 0, span / 2 + 1}]);
+        }
+    }
 
     void GreaterMethod::x_y_linking() {
         for (int u = 0; u < graph->get_number_of_nodes(); u++) {

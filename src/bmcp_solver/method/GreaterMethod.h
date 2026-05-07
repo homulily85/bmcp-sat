@@ -19,6 +19,8 @@ namespace BMCPSolver {
 
         void encode() override;
 
+        void symmetry_breaking();
+
         void x_y_linking();
 
         void y_linking();
