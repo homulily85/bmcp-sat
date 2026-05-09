@@ -43,7 +43,17 @@ set(METHOD_SOURCES
         src/bmcp_solver/BMCPSolver.h
         src/bmcp_solver/method/GreaterMethod.cpp
         src/bmcp_solver/method/GreaterMethod.h
+        src/bmcp_solver/method/StaircaseMethod.cpp
+        src/bmcp_solver/method/StaircaseMethod.h
 
+)
+
+set(ENCODER_SOURCES
+        src/card_encoder/clset.hh
+        src/card_encoder/common.hh
+        src/card_encoder/ptypes.hh
+        src/card_encoder/seqcounter.hh
+        src/card_encoder/utils.hh
 )
 
 add_executable(bmcp
@@ -51,6 +61,7 @@ add_executable(bmcp
         ${SOLVER_SOURCES}
         ${UTILITY_SOURCES}
         ${METHOD_SOURCES}
+        ${ENCODER_SOURCES}
 )
 
 target_compile_definitions(bmcp PRIVATE

@@ -59,6 +59,7 @@ namespace SATSolver {
 
         [[nodiscard]] virtual std::unordered_map<std::string, double> get_statistics() const;
 
+        void encode_equals_k(const std::vector<int> &vars, int k);
 
         virtual void reset() =0;
     };

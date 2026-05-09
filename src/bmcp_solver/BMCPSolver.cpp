@@ -4,11 +4,55 @@
 
 #include "BMCPSolver.h"
 
+#include <iostream>
+
 #include "method/GreaterMethod.h"
+#include "method/StaircaseMethod.h"
 #include "sat_solver/Cadical.h"
 #include "sat_solver/Kissat.h"
 
 namespace BMCPSolver {
+    void BMCPSolver::calculate_lower_bound() {
+        lower_bound = 1; // Colors are in Z+, so minimum span is at least 1
+        const int n = graph->get_number_of_nodes();
+
+        // 1. Single Vertex Bound
+        // For each node u, we need w(u) colors.
+        // They must be separated by the self-loop weight d(u, u).
+        for (int u = 0; u < n; ++u) {
+            if (const int w_u = node_weight[u]; w_u > 0) {
+                const int d_uu = graph->get_weight(u, u);
+                int current_vertex_bound = 1 + (w_u - 1) * d_uu;
+                lower_bound = std::max(lower_bound, current_vertex_bound);
+            }
+        }
+
+        // 2. Simple Edge Bound (Clique of size 2)
+        // For each edge (u, v), the total colors required between both nodes is w(u) + w(v).
+        // The minimum separation between ANY two colors assigned to these nodes
+        // is the minimum of their self-loops and the edge weight itself.
+        for (const auto &edge: graph->get_edges()) {
+            int u = std::get<0>(edge);
+            int v = std::get<1>(edge);
+            int d_uv = std::get<2>(edge);
+
+            // Ignore self loops here (already covered) and zero-weight nodes
+            if (u != v && node_weight[u] > 0 && node_weight[v] > 0) {
+                const int w_u = node_weight[u];
+                const int w_v = node_weight[v];
+
+                int d_uu = graph->get_weight(u, u);
+                int d_vv = graph->get_weight(v, v);
+
+                // The tightest bottleneck distance among these two nodes
+                int min_dist = std::min({d_uu, d_vv, d_uv});
+                int current_edge_bound = 1 + (w_u + w_v - 1) * min_dist;
+
+                lower_bound = std::max(lower_bound, current_edge_bound);
+            }
+        }
+    }
+
     void BMCPSolver::calculate_upper_bound() {
         const int n = graph->get_number_of_nodes();
 
@@ -114,6 +158,8 @@ namespace BMCPSolver {
             is_user_defined_upper_bound = false;
         }
 
+        calculate_lower_bound();
+
         span = this->upper_bound;
     }
 
@@ -125,6 +171,8 @@ namespace BMCPSolver {
             case GREATER:
                 return std::make_unique<GreaterMethod>(std::move(graph), node_weight, solver, upper_bound);
 
+            case STAIRCASE:
+                return std::make_unique<StaircaseMethod>(std::move(graph), node_weight, solver, upper_bound);
             default:
                 throw std::invalid_argument("Invalid solving method");
         }
@@ -133,97 +181,149 @@ namespace BMCPSolver {
     SATSolver::SolverStatus BMCPSolver::non_optimal_solving(const double time_limit) {
         if (is_user_defined_upper_bound) {
             encode();
-            if (const int result = sat_solver->solve({}, time_limit); result == CaDiCaL::Status::UNKNOWN) {
-                status = SATSolver::UNKNOWN;
-                return status;
+            int result;
+            if (time_limit == SATSolver::NO_TIME_LIMIT) {
+                result = sat_solver->solve();
             } else {
-                status = result == CaDiCaL::Status::SATISFIABLE ? SATSolver::SATISFIABLE : SATSolver::UNSATISFIABLE;
-                return status;
+                result = sat_solver->solve({}, time_limit);
             }
+
+            if (result == 0) {
+                status = SATSolver::UNKNOWN;
+            } else {
+                status = (result == 10) ? SATSolver::SATISFIABLE : SATSolver::UNSATISFIABLE;
+            }
+            print_step_statistics(upper_bound, status);
+            return status;
         } else {
             status = SATSolver::SATISFIABLE;
+            print_step_statistics(upper_bound, status);
             return status;
         }
     }
 
     SATSolver::SolverStatus BMCPSolver::optimal_solving_non_incremental(const double time_limit) {
-        int result{non_optimal_solving(time_limit)};
-
-        if (result == SATSolver::UNKNOWN) {
-            status = SATSolver::UNKNOWN;
+        if (int result_initial = non_optimal_solving(time_limit);
+            result_initial == SATSolver::UNKNOWN || result_initial == SATSolver::UNSATISFIABLE) {
+            status = static_cast<SATSolver::SolverStatus>(result_initial);
             return status;
         }
 
-        if (result == SATSolver::UNSATISFIABLE) {
-            status = SATSolver::UNSATISFIABLE;
-            return status;
-        }
+        int best_span = span;
+        int low = lower_bound;
+        int high = span - 1;
+        bool timed_out = false;
 
-        while (result == CaDiCaL::Status::SATISFIABLE && span > 0) {
+        while (low <= high) {
+            const int mid = low + (high - low) / 2;
+            span = mid;
+
             sat_solver->reset();
-            span--;
             encode();
 
-            if (time_limit == SATSolver::NO_TIME_LIMIT) {
-                result = sat_solver->solve();
-                if (result != CaDiCaL::Status::SATISFIABLE) {
-                    span++;
+            double remaining_time = SATSolver::NO_TIME_LIMIT;
+            if (time_limit != SATSolver::NO_TIME_LIMIT) {
+                remaining_time = time_limit - encoding_time - sat_solver->get_statistics()["total_solving_time"];
+                if (remaining_time <= 0) {
+                    timed_out = true;
+                    print_step_statistics(mid, SATSolver::UNKNOWN);
+                    break;
                 }
-            } else {
-                const auto remaining_time = time_limit - encoding_time - sat_solver->get_statistics()[
-                                                "total_solving_time"];
-                result = sat_solver->solve({}, remaining_time);
+            }
 
-                if (result != CaDiCaL::Status::SATISFIABLE) {
-                    span++;
-                }
+            int current_result;
+            if (remaining_time == SATSolver::NO_TIME_LIMIT) {
+                current_result = sat_solver->solve();
+            } else {
+                current_result = sat_solver->solve({}, remaining_time);
+            }
+
+            SATSolver::SolverStatus step_status = SATSolver::UNKNOWN;
+            if (current_result == 10) step_status = SATSolver::SATISFIABLE;
+            else if (current_result == 20) step_status = SATSolver::UNSATISFIABLE;
+
+            print_step_statistics(mid, step_status);
+
+            if (current_result == 10) {
+                best_span = mid;
+                high = mid - 1;
+            } else if (current_result == 20) {
+                low = mid + 1;
+            } else {
+                timed_out = true;
+                break;
             }
         }
 
-        status = result != CaDiCaL::Status::UNKNOWN ? SATSolver::OPTIMAL : SATSolver::SATISFIABLE;
+        span = best_span;
+        status = timed_out ? SATSolver::SATISFIABLE : SATSolver::OPTIMAL;
         return status;
     }
 
     SATSolver::SolverStatus BMCPSolver::optimal_solving_incremental(const double time_limit,
                                                                     const std::string &variable_for_incremental) {
-        {
-            int result{non_optimal_solving(time_limit)};
+        int current_result = non_optimal_solving(time_limit);
 
-            if (result == SATSolver::UNKNOWN) {
-                status = SATSolver::UNKNOWN;
-                return status;
+        if (current_result == SATSolver::UNKNOWN || current_result == SATSolver::UNSATISFIABLE) {
+            status = static_cast<SATSolver::SolverStatus>(current_result);
+            return status;
+        }
+
+        if (!is_user_defined_upper_bound) {
+            span--;
+            encode();
+
+            if (time_limit == SATSolver::NO_TIME_LIMIT) {
+                current_result = sat_solver->solve();
+            } else {
+                const auto remaining_time = time_limit - encoding_time - sat_solver->get_statistics()[
+                                                "total_solving_time"];
+                current_result = sat_solver->solve({}, remaining_time);
             }
 
-            if (result == SATSolver::UNSATISFIABLE) {
-                status = SATSolver::UNSATISFIABLE;
-                return status;
+            SATSolver::SolverStatus step_status = SATSolver::UNKNOWN;
+            if (current_result == 10) step_status = SATSolver::SATISFIABLE;
+            else if (current_result == 20) step_status = SATSolver::UNSATISFIABLE;
+
+            print_step_statistics(span, step_status);
+
+            if (current_result != 10) {
+                span++;
             }
+        }
 
-            while (result == SATSolver::SATISFIABLE && span > 0) {
-                add_assumption(variable_for_incremental);
+        while (current_result == 10 && span > lower_bound) {
+            int current_span_check = span - 1;
+            add_assumption(variable_for_incremental);
 
-                if (time_limit == SATSolver::NO_TIME_LIMIT) {
-                    result = sat_solver->solve();
-                    if (result == SATSolver::SATISFIABLE) {
-                        span--;
-                    }
+            if (time_limit == SATSolver::NO_TIME_LIMIT) {
+                current_result = sat_solver->solve();
+            } else {
+                const auto remaining_time = time_limit - encoding_time - sat_solver->get_statistics()[
+                                                "total_solving_time"];
+                if (remaining_time <= 0) {
+                    current_result = 0; // Timeout trigger
                 } else {
-                    const auto remaining_time = time_limit - encoding_time - sat_solver->get_statistics()[
-                                                    "total_solving_time"];
-                    result = sat_solver->solve({}, remaining_time);
-
-                    if (result == SATSolver::SATISFIABLE) {
-                        span--;
-                    }
+                    current_result = sat_solver->solve({}, remaining_time);
                 }
             }
 
-            status = result != SATSolver::UNKNOWN ? SATSolver::OPTIMAL : SATSolver::SATISFIABLE;
-            return status;
+            SATSolver::SolverStatus step_status = SATSolver::UNKNOWN;
+            if (current_result == 10) step_status = SATSolver::SATISFIABLE;
+            else if (current_result == 20) step_status = SATSolver::UNSATISFIABLE;
+
+            print_step_statistics(current_span_check, step_status);
+
+            if (current_result == 10) {
+                span--;
+            }
         }
+
+        status = current_result != 0 ? SATSolver::OPTIMAL : SATSolver::SATISFIABLE;
+        return status;
     }
 
-    SATSolver::SolverStatus BMCPSolver::solve(const double time_limit, const bool find_optimal, bool incremental,
+    SATSolver::SolverStatus BMCPSolver::solve(const double time_limit, const bool find_optimal, const bool incremental,
                                               const std::string &variable_for_incremental) {
         if (!find_optimal) {
             return non_optimal_solving(time_limit);
@@ -248,6 +348,7 @@ namespace BMCPSolver {
 
         stats["V"] = graph->get_number_of_nodes();
         stats["E"] = graph->get_number_of_edges();
+        stats["lower_bound"] = lower_bound;
         stats["upper_bound"] = upper_bound;
         stats["status"] = status;
         stats["span"] = get_span();
@@ -256,5 +357,45 @@ namespace BMCPSolver {
         stats["time_used"] = encoding_time + stats["total_solving_time"];
 
         return std::move(stats);
+    }
+
+    void BMCPSolver::print_step_statistics(const int checked_span, const SATSolver::SolverStatus current_status) const {
+        if (current_status == SATSolver::SATISFIABLE || current_status == SATSolver::OPTIMAL) {
+            std::cout << "Found a new span: " << checked_span << "\n\n";
+        } else if (current_status == SATSolver::UNSATISFIABLE) {
+            std::cout << "Span is UNSAT: " << checked_span << "\n\n";
+        } else {
+            std::cout << "TIMEOUT while checking span: " << checked_span << "\n\n";
+        }
+
+        std::cout << "--- Current statistic ---\n";
+        auto stats = get_statistics();
+
+
+        std::string result_str;
+        switch (current_status) {
+            case SATSolver::OPTIMAL: result_str = "Optimal";
+                break;
+            case SATSolver::SATISFIABLE: result_str = "Satisfiable";
+                break;
+            case SATSolver::UNSATISFIABLE: result_str = "Unsatisfiable";
+                break;
+            case SATSolver::UNKNOWN: result_str = "Unknown";
+                break;
+            default: result_str = "None";
+                break;
+        }
+        std::cout << "result: " << result_str << "\n";
+
+        if (const int current_span = get_span(); current_span != -1) {
+            std::cout << "span: " << current_span << "\n";
+        } else {
+            std::cout << "span: N/A\n";
+        }
+
+        for (const auto &[key, value]: stats) {
+            std::cout << key << ": " << value << "\n";
+        }
+        std::cout << "-------\n\n";
     }
 } // BMCPSolver

@@ -8,18 +8,24 @@
 
 namespace BMCPSolver {
     class GreaterMethod : public BMCPSolver {
-    private:
+    protected:
+        // c(u)_i = m
+        std::map<std::tuple<int, int, int>, int> x{};
+
+        // c(u)_i >= m
+        std::map<std::tuple<int, int, int>, int> y{};
+
         void create_variable() override;
 
         void encode() override;
+
+        void symmetry_breaking();
 
         void x_y_linking();
 
         void y_linking();
 
         void limiting_x_value();
-
-        void z_linking();
 
         void intra_vertex_distance();
 

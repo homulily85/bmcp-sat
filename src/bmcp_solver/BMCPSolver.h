@@ -11,13 +11,15 @@
 
 namespace BMCPSolver {
     enum SolvingMethod {
-        GREATER
+        GREATER,
+        STAIRCASE
     };
 
     class BMCPSolver {
     protected:
         const std::unique_ptr<Utility::Graph> graph;
         const std::vector<int> node_weight;
+        int lower_bound{};
         int upper_bound{};
         bool is_user_defined_upper_bound{true};
         std::unique_ptr<SATSolver::SatSolver> sat_solver;
@@ -28,18 +30,19 @@ namespace BMCPSolver {
 
         virtual void create_variable() =0;
 
+        bool is_preprocessing_failed{false};
+
         virtual void encode() =0;
 
-        // c(u)_i = m
-        std::map<std::tuple<int, int, int>, int> x{};
+        std::map<std::tuple<int, int>, int> color_value_lower_bound{};
 
-        // c(u)_i = m
-        std::map<std::tuple<int, int, int>, int> y{};
+        std::map<std::tuple<int, int>, int> color_value_upper_bound{};
 
-        // c(u)_i >= c(v)_j
-        std::map<std::tuple<int, int, int, int>, int> z{};
+        void calculate_lower_bound();
 
         void calculate_upper_bound();
+
+        virtual void add_assumption(const std::string &variable_for_incremental) =0;
 
         explicit BMCPSolver(std::unique_ptr<Utility::Graph> graph, const std::vector<int> &node_weight,
                             SATSolver::SOLVER solver, int upper_bound);
@@ -62,7 +65,6 @@ namespace BMCPSolver {
 
         SATSolver::SolverStatus optimal_solving_non_incremental(double time_limit);
 
-        virtual void add_assumption(const std::string &variable_for_incremental) =0;
 
         SATSolver::SolverStatus optimal_solving_incremental(double time_limit,
                                                             const std::string &variable_for_incremental);
@@ -74,6 +76,8 @@ namespace BMCPSolver {
         [[nodiscard]] int get_span() const;
 
         [[nodiscard]] std::unordered_map<std::string, double> get_statistics() const;
+
+        void print_step_statistics(int checked_span, SATSolver::SolverStatus current_status) const;
     };
 } // BMCPSolver
 
