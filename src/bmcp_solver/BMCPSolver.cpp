@@ -5,6 +5,10 @@
 #include "BMCPSolver.h"
 
 #include <iostream>
+#include <cmath>
+#include <random>
+#include <algorithm>
+#include <functional>
 
 #include "method/GreaterMethod.h"
 #include "method/StaircaseMethod.h"
@@ -50,6 +54,100 @@ namespace BMCPSolver {
 
                 lower_bound = std::max(lower_bound, current_edge_bound);
             }
+        }
+
+        if (n > 1) {
+            int m = graph->get_number_of_edges();
+            double density = (2.0 * m) / (static_cast<double>(n) * n - n);
+
+            // Lambda to calculate BMCP lower bound of a specific clique
+            auto get_bmcp_clique_lb = [&](const std::vector<int>& C) {
+                if (C.empty()) return 0;
+                int W = 0;
+                int d_min = 1e9;
+                for (size_t i = 0; i < C.size(); ++i) {
+                    int u = C[i];
+                    W += node_weight[u];
+                    d_min = std::min(d_min, graph->get_weight(u, u));
+                    for (size_t j = i + 1; j < C.size(); ++j) {
+                        int v = C[j];
+                        d_min = std::min(d_min, graph->get_weight(u, v));
+                    }
+                }
+                if (W == 0 || d_min == 1e9) return 0;
+                return 1 + (W - 1) * d_min;
+            };
+
+            int best_clique_lb = 0;
+
+            // if the graph is small enough: iterate over all possible maximal cliques (Bron-Kerbosch)
+            if (density <= 0.2 && n < 200) {
+                std::vector<int> R, P, X;
+                for (int i = 0; i < n; ++i) {
+                    if (node_weight[i] > 0) P.push_back(i);
+                }
+
+                std::function<void(std::vector<int>&, std::vector<int>&, std::vector<int>&)> bron_kerbosch =
+                    [&](std::vector<int>& curr_R, std::vector<int>& curr_P, std::vector<int>& curr_X) {
+                    if (curr_P.empty() && curr_X.empty()) {
+                        best_clique_lb = std::max(best_clique_lb, get_bmcp_clique_lb(curr_R));
+                        return;
+                    }
+                    std::vector<int> P_copy = curr_P;
+                    for (int v : P_copy) {
+                        std::vector<int> new_R = curr_R;
+                        new_R.push_back(v);
+
+                        std::vector<int> new_P;
+                        for (int u : curr_P) {
+                            if (graph->get_weight(u, v) > 0) new_P.push_back(u);
+                        }
+
+                        std::vector<int> new_X;
+                        for (int u : curr_X) {
+                            if (graph->get_weight(u, v) > 0) new_X.push_back(u);
+                        }
+
+                        bron_kerbosch(new_R, new_P, new_X);
+
+                        curr_P.erase(std::remove(curr_P.begin(), curr_P.end(), v), curr_P.end());
+                        curr_X.push_back(v);
+                    }
+                };
+
+                bron_kerbosch(R, P, X);
+            } 
+            // else find maximal cliques via randomized selection (Equivalent to MIS on the antigraph)
+            else {
+                int iterations = 300 * std::max(1, static_cast<int>(std::round(static_cast<double>(m) / n)));
+
+                for (int i = 0; i < iterations; ++i) {
+                    std::mt19937 gen(i); // seed = i
+                    std::vector<int> available_nodes;
+                    for (int v = 0; v < n; ++v) {
+                        if (node_weight[v] > 0) available_nodes.push_back(v);
+                    }
+
+                    std::vector<int> clique;
+                    while (!available_nodes.empty()) {
+                        std::uniform_int_distribution<> dist(0, available_nodes.size() - 1);
+                        int v = available_nodes[dist(gen)];
+                        clique.push_back(v);
+
+                        std::vector<int> next_available;
+                        for (int u : available_nodes) {
+                            if (u != v && graph->get_weight(u, v) > 0) { // Keep only adjacent nodes
+                                next_available.push_back(u);
+                            }
+                        }
+                        available_nodes = std::move(next_available);
+                    }
+                    best_clique_lb = std::max(best_clique_lb, get_bmcp_clique_lb(clique));
+                }
+            }
+
+            // Update global lower bound
+            lower_bound = std::max(lower_bound, best_clique_lb);
         }
     }
 
@@ -264,33 +362,38 @@ namespace BMCPSolver {
                                                                     const std::string &variable_for_incremental) {
         int current_result = non_optimal_solving(time_limit);
 
-        if (current_result == SATSolver::UNKNOWN || current_result == SATSolver::UNSATISFIABLE) {
-            status = static_cast<SATSolver::SolverStatus>(current_result);
-            return status;
+    if (current_result == SATSolver::UNKNOWN || current_result == SATSolver::UNSATISFIABLE) {
+        status = static_cast<SATSolver::SolverStatus>(current_result);
+        return status;
+    }
+
+    if (span <= lower_bound) {
+        status = SATSolver::OPTIMAL;
+        return status;
+    }
+
+    if (!is_user_defined_upper_bound) {
+        span--;
+        encode();
+
+        if (time_limit == SATSolver::NO_TIME_LIMIT) {
+            current_result = sat_solver->solve();
+        } else {
+            const auto remaining_time = time_limit - encoding_time - sat_solver->get_statistics()[
+                                            "total_solving_time"];
+            current_result = sat_solver->solve({}, remaining_time);
         }
 
-        if (!is_user_defined_upper_bound) {
-            span--;
-            encode();
+        SATSolver::SolverStatus step_status = SATSolver::UNKNOWN;
+        if (current_result == 10) step_status = SATSolver::SATISFIABLE;
+        else if (current_result == 20) step_status = SATSolver::UNSATISFIABLE;
 
-            if (time_limit == SATSolver::NO_TIME_LIMIT) {
-                current_result = sat_solver->solve();
-            } else {
-                const auto remaining_time = time_limit - encoding_time - sat_solver->get_statistics()[
-                                                "total_solving_time"];
-                current_result = sat_solver->solve({}, remaining_time);
-            }
+        print_step_statistics(span, step_status);
 
-            SATSolver::SolverStatus step_status = SATSolver::UNKNOWN;
-            if (current_result == 10) step_status = SATSolver::SATISFIABLE;
-            else if (current_result == 20) step_status = SATSolver::UNSATISFIABLE;
-
-            print_step_statistics(span, step_status);
-
-            if (current_result != 10) {
-                span++;
-            }
+        if (current_result != 10) {
+            span++;
         }
+    }
 
         while (current_result == 10 && span > lower_bound) {
             int current_span_check = span - 1;
