@@ -9,76 +9,72 @@
 
 #include "utility/Graph.h"
 
-namespace BMCPSolver {
-    enum SolvingMethod {
-        GREATER,
-        STAIRCASE
-    };
+namespace BMCPSolver
+{
+enum SolvingMethod
+{
+    OBE,
+    SBE,
+    FE
+};
 
-    class BMCPSolver {
-    protected:
-        const std::unique_ptr<Utility::Graph> graph;
-        const std::vector<int> node_weight;
-        int lower_bound{};
-        int upper_bound{};
-        bool is_user_defined_upper_bound{true};
-        std::unique_ptr<SATSolver::SatSolver> sat_solver;
-        SATSolver::SOLVER solver_name;
-        SATSolver::SolverStatus status{SATSolver::UNKNOWN};
-        double encoding_time{};
-        int span{};
+class BMCPSolver
+{
+  protected:
+    const std::unique_ptr<Utility::Graph> graph;
+    const std::vector<int> node_weight;
+    int lower_bound{};
+    int upper_bound{};
+    bool is_user_defined_upper_bound{true};
+    std::unique_ptr<SATSolver::SatSolver> sat_solver;
+    SATSolver::SolverStatus status{SATSolver::UNKNOWN};
+    double encoding_time{};
+    int span{};
 
-        virtual void create_variable() =0;
+    virtual void create_variable() = 0;
 
-        bool is_preprocessing_failed{false};
+    bool is_preprocessing_failed{false};
 
-        virtual void encode() =0;
+    virtual void encode() = 0;
 
-        std::map<std::tuple<int, int>, int> color_value_lower_bound{};
+    std::map<std::tuple<int, int>, int> color_value_lower_bound{};
 
-        std::map<std::tuple<int, int>, int> color_value_upper_bound{};
+    std::map<std::tuple<int, int>, int> color_value_upper_bound{};
 
-        void calculate_lower_bound();
+    void calculate_lower_bound();
 
-        void calculate_upper_bound();
+    void calculate_upper_bound();
 
-        virtual void add_assumption(const std::string &variable_for_incremental) =0;
+    virtual void add_assumption(const std::string &variable_for_incremental) = 0;
 
-        explicit BMCPSolver(std::unique_ptr<Utility::Graph> graph, const std::vector<int> &node_weight,
-                            SATSolver::SOLVER solver, int upper_bound);
+    explicit BMCPSolver(std::unique_ptr<Utility::Graph> graph, const std::vector<int> &node_weight, int upper_bound);
 
-    public:
-        BMCPSolver(const BMCPSolver &other) = delete;
+  public:
+    BMCPSolver(const BMCPSolver &other) = delete;
 
-        void operator=(const BMCPSolver &) = delete;
+    void operator=(const BMCPSolver &) = delete;
 
-        virtual ~BMCPSolver() = default;
+    virtual ~BMCPSolver() = default;
 
-        static std::unique_ptr<BMCPSolver> create_solver(std::unique_ptr<Utility::Graph> graph,
-                                                         const std::vector<int> &node_weight,
-                                                         SolvingMethod method = GREATER,
-                                                         SATSolver::SOLVER solver = SATSolver::CADICAL,
-                                                         int upper_bound = -1);
+    static std::unique_ptr<BMCPSolver> create_solver(std::unique_ptr<Utility::Graph> graph,
+                                                     const std::vector<int> &node_weight, SolvingMethod method = OBE,
+                                                     int upper_bound = -1);
 
-        SATSolver::SolverStatus non_optimal_solving(double time_limit);
+    SATSolver::SolverStatus non_optimal_solving(double time_limit);
 
+    SATSolver::SolverStatus optimal_solving_non_incremental(double time_limit);
 
-        SATSolver::SolverStatus optimal_solving_non_incremental(double time_limit);
+    SATSolver::SolverStatus optimal_solving_incremental(double time_limit, const std::string &variable_for_incremental);
 
+    SATSolver::SolverStatus solve(double time_limit = SATSolver::NO_TIME_LIMIT, bool find_optimal = false,
+                                  bool incremental = false, const std::string &variable_for_incremental = "y");
 
-        SATSolver::SolverStatus optimal_solving_incremental(double time_limit,
-                                                            const std::string &variable_for_incremental);
+    [[nodiscard]] int get_span() const;
 
-        SATSolver::SolverStatus solve(double time_limit = SATSolver::NO_TIME_LIMIT, bool find_optimal = false,
-                                      bool incremental = false,
-                                      const std::string &variable_for_incremental = "y");
+    [[nodiscard]] std::unordered_map<std::string, double> get_statistics() const;
 
-        [[nodiscard]] int get_span() const;
+    void print_step_statistics(int checked_span, SATSolver::SolverStatus current_status) const;
+};
+} // namespace BMCPSolver
 
-        [[nodiscard]] std::unordered_map<std::string, double> get_statistics() const;
-
-        void print_step_statistics(int checked_span, SATSolver::SolverStatus current_status) const;
-    };
-} // BMCPSolver
-
-#endif //BMCP_BMCPSOLVER_H
+#endif // BMCP_BMCPSOLVER_H

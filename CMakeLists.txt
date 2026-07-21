@@ -29,8 +29,6 @@ set(SOLVER_SOURCES
         src/sat_solver/SatSolver.cpp
         src/sat_solver/Cadical.cpp
         src/sat_solver/Cadical.h
-        src/sat_solver/Kissat.cpp
-        src/sat_solver/Kissat.h
 )
 
 set(UTILITY_SOURCES
@@ -41,10 +39,11 @@ set(UTILITY_SOURCES
 set(METHOD_SOURCES
         src/bmcp_solver/BMCPSolver.cpp
         src/bmcp_solver/BMCPSolver.h
-        src/bmcp_solver/method/GreaterMethod.cpp
-        src/bmcp_solver/method/GreaterMethod.h
-        src/bmcp_solver/method/StaircaseMethod.cpp
-        src/bmcp_solver/method/StaircaseMethod.h
+        src/bmcp_solver/method/OrderBasedEncoding.cpp
+        src/bmcp_solver/method/OrderBasedEncoding.h
+        src/bmcp_solver/method/SlotBasedEncoding.cpp
+        src/bmcp_solver/method/FlatEncoding.cpp
+        src/bmcp_solver/method/FlatEncoding.h
 
 )
 
@@ -64,10 +63,6 @@ add_executable(bmcp
         ${ENCODER_SOURCES}
 )
 
-target_compile_definitions(bmcp PRIVATE
-        KISSAT_PATH="${CMAKE_SOURCE_DIR}/bin/kissat"
-)
-
 target_link_libraries(bmcp PRIVATE ${CADICAL_LIB})
 target_link_libraries(bmcp PRIVATE argparse)
 
@@ -78,10 +73,6 @@ add_executable(bmcp_tests
         ${SOLVER_SOURCES}
         ${UTILITY_SOURCES}
         ${METHOD_SOURCES}
-)
-
-target_compile_definitions(bmcp_tests PRIVATE
-        KISSAT_PATH="${CMAKE_SOURCE_DIR}/bin/kissat"
 )
 
 target_link_libraries(bmcp_tests

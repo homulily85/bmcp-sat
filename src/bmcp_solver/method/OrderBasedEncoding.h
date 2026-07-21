@@ -7,8 +7,9 @@
 #include "bmcp_solver/BMCPSolver.h"
 
 namespace BMCPSolver {
-    class GreaterMethod : public BMCPSolver {
-    protected:
+class OrderBasedEncoding : public BMCPSolver
+{
+  protected:
         // c(u)_i = m
         std::map<std::tuple<int, int, int>, int> x{};
 
@@ -34,11 +35,11 @@ namespace BMCPSolver {
         void add_assumption(const std::string &variable_for_incremental) override;
 
     public:
-        explicit GreaterMethod(std::unique_ptr<Utility::Graph> graph, const std::vector<int> &node_weight,
-                               const SATSolver::SOLVER solver,
-                               const int upper_bound)
-            : BMCPSolver(std::move(graph), node_weight, solver, upper_bound) {
-        }
+        explicit OrderBasedEncoding(std::unique_ptr<Utility::Graph> graph, const std::vector<int> &node_weight,
+                                    const int upper_bound)
+          : BMCPSolver(std::move(graph), node_weight, upper_bound)
+      {
+      }
     };
 } // BMCPSolver
 

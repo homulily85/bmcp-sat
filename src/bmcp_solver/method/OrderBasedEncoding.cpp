@@ -2,11 +2,12 @@
 // Created by homulily85 on 3/4/26.
 //
 
-#include "GreaterMethod.h"
+#include "OrderBasedEncoding.h"
 
 namespace BMCPSolver {
-    void GreaterMethod::create_variable() {
-        const auto start_time = std::chrono::high_resolution_clock::now();
+void OrderBasedEncoding::create_variable()
+{
+    const auto start_time = std::chrono::high_resolution_clock::now();
         x.clear();
         y.clear();
         color_value_lower_bound.clear();
@@ -46,8 +47,9 @@ namespace BMCPSolver {
         encoding_time += std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - start_time).count();
     }
 
-    void GreaterMethod::encode() {
-        const auto start_time = std::chrono::high_resolution_clock::now();
+void OrderBasedEncoding::encode()
+{
+    const auto start_time = std::chrono::high_resolution_clock::now();
         create_variable();
 
         if (is_preprocessing_failed) {
@@ -67,8 +69,9 @@ namespace BMCPSolver {
         encoding_time += std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - start_time).count();
     }
 
-    void GreaterMethod::symmetry_breaking() {
-        auto temp = std::vector<int>();
+void OrderBasedEncoding::symmetry_breaking()
+{
+    auto temp = std::vector<int>();
         for (int u = 0; u < graph->get_number_of_nodes(); u++) {
             if (node_weight[u] == 1) {
                 temp.push_back(u);
@@ -87,8 +90,9 @@ namespace BMCPSolver {
         }
     }
 
-    void GreaterMethod::x_y_linking() {
-        for (int u = 0; u < graph->get_number_of_nodes(); u++) {
+void OrderBasedEncoding::x_y_linking()
+{
+    for (int u = 0; u < graph->get_number_of_nodes(); u++) {
             for (int i = 0; i < node_weight[u]; i++) {
                 for (int m = color_value_lower_bound[std::make_tuple(u, i)];
                      m <= color_value_upper_bound[{std::make_tuple(u, i)}] - 1; m++) {
@@ -111,8 +115,9 @@ namespace BMCPSolver {
         }
     }
 
-    void GreaterMethod::y_linking() {
-        for (int u = 0; u < graph->get_number_of_nodes(); u++) {
+void OrderBasedEncoding::y_linking()
+{
+    for (int u = 0; u < graph->get_number_of_nodes(); u++) {
             for (int i = 0; i < node_weight[u]; i++) {
                 for (int m = color_value_lower_bound[{std::make_tuple(u, i)}] + 1; m <= color_value_upper_bound[{
                              std::make_tuple(u, i)
@@ -123,8 +128,9 @@ namespace BMCPSolver {
         }
     }
 
-    void GreaterMethod::limiting_x_value() {
-        for (int u = 0; u < graph->get_number_of_nodes(); u++) {
+void OrderBasedEncoding::limiting_x_value()
+{
+    for (int u = 0; u < graph->get_number_of_nodes(); u++) {
             for (int i = 0; i < node_weight[u]; i++) {
                 auto lb = color_value_lower_bound[std::make_tuple(u, i)];
                 sat_solver->add_clause(y[std::make_tuple(u, i, lb)]);
@@ -132,8 +138,9 @@ namespace BMCPSolver {
         }
     }
 
-    void GreaterMethod::intra_vertex_distance() {
-        for (int u = 0; u < graph->get_number_of_nodes(); u++) {
+void OrderBasedEncoding::intra_vertex_distance()
+{
+    for (int u = 0; u < graph->get_number_of_nodes(); u++) {
             for (int i = 0; i < node_weight[u] - 1; i++) {
                 for (int m = color_value_lower_bound[{std::make_tuple(u, i)}];
                      m <= color_value_upper_bound[{std::make_tuple(u, i)}]; m++) {
@@ -146,8 +153,9 @@ namespace BMCPSolver {
         }
     }
 
-    void GreaterMethod::inter_vertex_distance() {
-        for (auto e: graph->get_edges()) {
+void OrderBasedEncoding::inter_vertex_distance()
+{
+    for (auto e: graph->get_edges()) {
             int u = std::get<0>(e);
             int v = std::get<1>(e);
             if (u == v) {
@@ -182,8 +190,9 @@ namespace BMCPSolver {
         }
     }
 
-    void GreaterMethod::add_assumption(const std::string &variable_for_incremental) {
-        const auto start_time = std::chrono::high_resolution_clock::now();
+void OrderBasedEncoding::add_assumption(const std::string &variable_for_incremental)
+{
+    const auto start_time = std::chrono::high_resolution_clock::now();
         if (variable_for_incremental == "y") {
             for (int i = 0; i < graph->get_number_of_nodes(); i++) {
                 for (int m = 0; m < node_weight[i]; m++) {
@@ -209,7 +218,7 @@ namespace BMCPSolver {
                 }
             }
         } else {
-            throw std::runtime_error("Invalid variable for incremental in Greater mMethod.");
+            throw std::runtime_error("Invalid variable for incremental in Order-based encoding.");
         }
         encoding_time += std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - start_time).count();
     }
